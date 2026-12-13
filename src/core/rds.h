@@ -20,6 +20,12 @@
  * see below). 1 = one was there, 0 = none. */
 int rds_uecp_radiotext(const uint8_t *d, size_t len, char *out, size_t n);
 
+/* Traffic announcements (the TA/TP message, MEC 0x03; libdvbdab from 2.12
+ * sets them from the announcements of DAB): of the last such frame in the
+ * packet, TP (bit 1: the station has traffic announcements) and TA (bit 0:
+ * one is on now); -1 = the packet has none. */
+int rds_uecp_traffic(const uint8_t *d, size_t len);
+
 /* The slideshow of a DAB service (an image now and then: the cover of the
  * title, the programme that is on, news ...), in the same stream. Two forms:
  *

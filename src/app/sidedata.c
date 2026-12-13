@@ -53,6 +53,7 @@ static int g_ait_index = -1;
 /* RDS (tvh: type RDS): the stream and its RadioText (DAB: the dynamic label) */
 static int g_rds_index = -1;
 static char g_radiotext[256];
+static int g_traffic; /* TP (bit 1) and TA (bit 0) of the RDS of the channel */
 /* the slideshow of a DAB service: the pieces being collected, the slide that
  * is on (the image file) and its serial number (0 = none) */
 static rds_slide g_slide_parts = {.id = -1, .done = -1};
@@ -296,6 +297,7 @@ static void on_start(void *user, unsigned long channel, const player_side_stream
     g_ait_index = ait_index;
     if (channel != g_channel || rds_index < 0) {
         g_radiotext[0] = 0;
+        g_traffic = 0;
         slide_clear();
     }
     g_rds_index = rds_index;
@@ -364,6 +366,11 @@ static void on_data(void *user, int index, const uint8_t *d, size_t len, long lo
     } else if (index == g_rds_index) {
         char t[sizeof(g_radiotext)];
         if (rds_uecp_radiotext(d, len, t, sizeof(t))) snprintf(g_radiotext, sizeof(g_radiotext), "%s", t);
+        int traffic = rds_uecp_traffic(d, len);
+        if (traffic >= 0 && traffic != g_traffic) {
+            mt_log("[side] RDS: TP %d, TA %d", traffic >> 1, traffic & 1);
+            g_traffic = traffic;
+        }
         const uint8_t *img;
         size_t n;
         if (rds_uecp_slide(&g_slide_parts, d, len, &img, &n)) {
@@ -415,6 +422,7 @@ void sidedata_reset(void) {
     g_ait_index = -1;
     g_rds_index = -1;
     g_radiotext[0] = 0;
+    g_traffic = 0;
     slide_clear();
     se_clear();
     pthread_mutex_unlock(&g_lock);
@@ -425,6 +433,13 @@ int sidedata_radiotext(char *out, size_t n) {
     snprintf(out, n, "%s", g_radiotext);
     pthread_mutex_unlock(&g_lock);
     return out[0] != 0;
+}
+
+int sidedata_traffic(void) {
+    pthread_mutex_lock(&g_lock);
+    int t = g_traffic;
+    pthread_mutex_unlock(&g_lock);
+    return t;
 }
 
 unsigned sidedata_slide(unsigned have, uint8_t **data, size_t *len) {

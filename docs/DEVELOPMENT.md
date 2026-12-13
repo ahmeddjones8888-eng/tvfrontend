@@ -438,7 +438,7 @@ read-only by `mkgrid.py`/`mkrecs.py` from a running TVF's Kodi JSON-RPC, `TVF_KO
 | `res/lang`, `res/langnames` | UI translations (`de.json`), see "Languages"; language names |
 | `licenses`, `THIRD_PARTY_NOTICES.md` | third-party licences (also packed into the IPK) |
 | `tools/tsprobe.c` | Check the TS part on a PC (file or URL) |
-| `tools/rdstest.c` | Check the RDS part on a PC: label and slides of the RDS streams of a TS file |
+| `tools/rdstest.c` | Check the RDS part on a PC: label, TP/TA and slides of the RDS streams of a TS file |
 | `tools/uitest` | Render the UI on a PC (PNG), without SDL/TV |
 | `tools/webmedia-test` | Test bench for the WebKit media server and CDM host |
 | `tools/i18n_check.py` | Check the translation files against the sources |

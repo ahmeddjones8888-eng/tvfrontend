@@ -2,6 +2,7 @@
 #include "radio.h"
 
 #include "ui.h"
+#include "i18n.h"
 #include "imgtrim.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 
@@ -18,12 +19,13 @@
 #define BANNER_TOP 668      /* the channel banner: 362 high, 50 above the bottom of 1080 */
 
 static lv_obj_t *bg, *card, *logo, *num, *name, *clock_l;
-static lv_obj_t *name_row, *rt_l, *now_row, *now_time, *now_title, *bar, *next_l;
+static lv_obj_t *name_row, *rt_l, *now_row, *now_time, *now_title, *bar, *next_l, *tp_l, *ta_l;
 static char logo_url[512];
 static char sig[2048];
 static epg_entry cur_now;
 static uint32_t moved_at, ticked_at, seed;
 static int have_logo, have_rt, have_now, have_next, centered; /* centered: at its place after tuning, not moved yet */
+static int have_ta; /* a traffic announcement is on */
 static int cur_number;
 /* the slide of the station's slideshow that is on: in the place of the logo */
 static lv_image_dsc_t slide_dsc;
@@ -109,6 +111,14 @@ void radio_init(void) {
     name = ui_label(name_row, 46, 1, UI_TEXT);
     lv_obj_set_style_max_width(name, RADIO_W - 360, 0); /* clear of the clock */
     ui_label_dots(name);
+    /* traffic announcements: "TP" after the name when the station has them
+     * (yellow while one is on), and a line of its own under the name then */
+    tp_l = ui_label(name_row, 30, 1, UI_DIM);
+    lv_label_set_text(tp_l, "TP");
+    lv_obj_add_flag(tp_l, LV_OBJ_FLAG_HIDDEN);
+    ta_l = ui_label(card, 32, 1, UI_YELLOW);
+    lv_obj_set_style_text_align(ta_l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_add_flag(ta_l, LV_OBJ_FLAG_HIDDEN);
 
     /* the RadioText (DAB: the dynamic label): what is on now, a song or the like */
     rt_l = ui_label(card, 34, 1, UI_TEXT);
@@ -151,6 +161,14 @@ static void layout(void) {
     lv_obj_align(name_row, LV_ALIGN_TOP_MID, 0, y);
     int32_t bottom = y + 56;
     y += 72;
+    if (have_ta) {
+        lv_obj_align(ta_l, LV_ALIGN_TOP_MID, 0, y);
+        lv_obj_remove_flag(ta_l, LV_OBJ_FLAG_HIDDEN);
+        bottom = y + 40;
+        y += 54;
+    } else {
+        lv_obj_add_flag(ta_l, LV_OBJ_FLAG_HIDDEN);
+    }
     if (have_rt) {
         lv_obj_align(rt_l, LV_ALIGN_TOP_MID, 0, y);
         lv_obj_remove_flag(rt_l, LV_OBJ_FLAG_HIDDEN);
@@ -269,17 +287,24 @@ static void update_time(void) {
     }
 }
 
-void radio_set(int number, const char *nm, const char *icon_url, const char *text, const epg_entry *now,
-               const epg_entry *next) {
+void radio_set(int number, const char *nm, const char *icon_url, const char *text, int traffic,
+               const epg_entry *now, const epg_entry *next) {
     char s[sizeof(sig)];
-    snprintf(s, sizeof(s), "%d|%s|%s|%s|%ld|%s|%ld|%s", number, nm ? nm : "", icon_url ? icon_url : "",
-             text ? text : "", now ? now->start : 0, now ? now->title : "", next ? next->start : 0,
+    snprintf(s, sizeof(s), "%d|%s|%s|%s|%d|%ld|%s|%ld|%s", number, nm ? nm : "", icon_url ? icon_url : "",
+             text ? text : "", traffic, now ? now->start : 0, now ? now->title : "", next ? next->start : 0,
              next ? next->title : "");
     if (!strcmp(s, sig)) return;
     snprintf(sig, sizeof(sig), "%s", s);
 
     lv_label_set_text_fmt(num, "%d", number);
     lv_label_set_text(name, nm ? nm : "");
+    if (traffic & 3) lv_obj_remove_flag(tp_l, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(tp_l, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_color(tp_l, lv_color_hex(traffic & 1 ? UI_YELLOW : UI_DIM), 0);
+    /* the name makes room for it (clear of the clock as before) */
+    lv_obj_set_style_max_width(name, RADIO_W - 360 - (traffic & 3 ? 70 : 0), 0);
+    have_ta = traffic & 1;
+    lv_label_set_text(ta_l, have_ta ? _("Traffic announcement") : "");
     if (number != cur_number) {
         /* another station: the card back to the top (the banner shows now), and it stays a while */
         cur_number = number;

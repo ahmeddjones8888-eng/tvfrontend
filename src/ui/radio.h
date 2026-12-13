@@ -14,11 +14,12 @@
 
 void radio_init(void);
 
-/* the channel, its RadioText (DAB: the dynamic label; NULL/"" = none) and its
- * programme from the guide (now/next NULL = none); unchanged data redraws
- * nothing */
-void radio_set(int number, const char *name, const char *icon_url, const char *text, const epg_entry *now,
-               const epg_entry *next);
+/* the channel, its RadioText (DAB: the dynamic label; NULL/"" = none), its
+ * traffic announcements (RDS TP, bit 1: it has them - "TP" after the name;
+ * TA, bit 0: one is on now - said there) and its programme from the guide
+ * (now/next NULL = none); unchanged data redraws nothing */
+void radio_set(int number, const char *name, const char *icon_url, const char *text, int traffic,
+               const epg_entry *now, const epg_entry *next);
 
 /* The slide of the station's slideshow that is on (DAB: an image now and
  * then - the cover of the title, the programme, news): the image file, JPEG

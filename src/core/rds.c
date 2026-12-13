@@ -207,6 +207,23 @@ int rds_uecp_radiotext(const uint8_t *d, size_t len, char *out, size_t n) {
     return found != 0;
 }
 
+int rds_uecp_traffic(const uint8_t *d, size_t len) {
+    int flags = -1;
+    for (size_t i = 0; i < len; i++) {
+        if (d[i] != 0xFE) continue;
+        size_t j = i + 1;
+        while (j < len && d[j] != 0xFF) j++;
+        if (j >= len) break;
+        uint8_t u[UECP_MAX];
+        size_t mfl = 0;
+        const uint8_t *msg = message(d + i + 1, j - i - 1, u, &mfl);
+        /* TA/TP: MEC 0x03, data set, programme service, TP (bit 1) and TA (bit 0) */
+        if (msg && mfl >= 4 && msg[0] == 0x03) flags = msg[3] & 0x03;
+        i = j;
+    }
+    return flags;
+}
+
 /* ---------------- the slideshow ---------------- */
 
 #define SLIDE_PIECE 240

@@ -578,7 +578,7 @@ static void radio_update(void) {
         osd_get_nownext(&now, &next);
         char rt[256];
         sidedata_radiotext(rt, sizeof(rt));
-        radio_set(app.channel, app.chname, app.icon, rt, &now, &next);
+        radio_set(app.channel, app.chname, app.icon, rt, sidedata_traffic(), &now, &next);
         /* the slide of its slideshow, when it has one and that changed */
         static unsigned slide;
         uint8_t *img = NULL;

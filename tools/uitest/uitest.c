@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
             skew += (uint32_t) atoi(s + 5);
             pump(300);
         } else if (!strcmp(s, "radio0")) { /* without a logo and a programme */
-            radio_set(9901, "NRK P1 (DAB GSE)", "", NULL, NULL, NULL);
+            radio_set(9901, "NRK P1 (DAB GSE)", "", NULL, 0, NULL, NULL);
             radio_show(1);
         } else if (!strcmp(s, "saver1") || !strcmp(s, "saver2")) { /* screen protection stage 1 / 2 */
             saver_set(s[5] - '0');
@@ -247,7 +247,7 @@ int main(int argc, char **argv) {
             memset(&nx, 0, sizeof(nx));
             snprintf(nx.title, sizeof(nx.title), "Die junge Nacht der ARD");
             nx.start = time(NULL) + 3600 * 8;
-            radio_set(9902, "1LIVE (DAB MPE)", "", "Coldplay - A Sky Full Of Stars", NULL, &nx);
+            radio_set(9902, "1LIVE (DAB MPE)", "", "Coldplay - A Sky Full Of Stars", 0, NULL, &nx);
             radio_show(1);
         } else if (!strncmp(s, "slide:", 6)) { /* a slide of the slideshow from a file; "slide:" = none */
             static unsigned serial;
@@ -287,10 +287,10 @@ int main(int argc, char **argv) {
             snprintf(nx.title, sizeof(nx.title), "Nachrichten");
             nx.start = nw.stop;
             nx.stop = nw.stop + 600;
-            radio_set(9935, "KLASSIK RADIO", "", rt[k], &nw, &nx);
+            radio_set(9935, "KLASSIK RADIO", "", rt[k], 0, &nw, &nx);
             radio_show(1);
         } else if (!strcmp(s, "radio1")) { /* without a logo and a programme, with RadioText */
-            radio_set(9901, "NRK P1 (DAB GSE)", "", "Bastille - Pompeii", NULL, NULL);
+            radio_set(9901, "NRK P1 (DAB GSE)", "", "Bastille - Pompeii", 0, NULL, NULL);
             radio_show(1);
         } else if (!strcmp(s, "radio")) {
             epg_entry nw, nx;
@@ -303,8 +303,9 @@ int main(int argc, char **argv) {
             nx.start = nw.stop;
             nx.stop = nw.stop + 600;
             const char *lg = getenv("RADIO_LOGO");
+            const char *tr = getenv("RADIO_TRAFFIC");
             radio_set(9001, "NRK P1 Stor-Oslo", lg ? lg : "",
-                      "Finn Hauge, Terje Gewelt, Olga Konkova, Frank Jakobsen - The Way", &nw, &nx);
+                      "Finn Hauge, Terje Gewelt, Olga Konkova, Frank Jakobsen - The Way", tr ? atoi(tr) : 0, &nw, &nx);
             radio_show(1);
         } else if (!strcmp(s, "osd")) {
             osd_set_channel(210, "Sky Documentaries", "");

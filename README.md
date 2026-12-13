@@ -30,6 +30,9 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   those of earlier versions of libdvbdab. Reading the earlier forms (the "dl" commands) is
   deprecated: a later release of TVF no longer reads them, and a tvheadend with libdvbdab before
   2.10 then shows the label as RadioText in parts and no slides.
+  Traffic announcements (RDS TP and TA; with DAB from libdvbdab 2.12, which takes them from the
+  announcements of DAB): "TP" after the name of a station that has them, and while one is on
+  "Traffic announcement" under it.
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any

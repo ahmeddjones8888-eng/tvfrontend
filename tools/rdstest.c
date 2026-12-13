@@ -5,8 +5,9 @@
  * Takes the RDS streams (PMT stream type 0x89) of a TS file - e.g. a DAB
  * service of tvheadend, /stream/service/<uuid>?profile=pass - and gives each
  * PES payload to src/core/rds.c as the player does with the packets of HTSP.
- * Prints the label whenever it changes and each slide that is to be shown
- * (bytes, kind, FNV-1a hash); with a directory the slides are written there.
+ * Prints the label and TP/TA whenever they change and each slide that is to
+ * be shown (bytes, kind, FNV-1a hash); with a directory the slides are
+ * written there.
  *
  *   cc -O2 -Wall -Wextra -Isrc/core tools/rdstest.c src/core/rds.c -o rdstest
  *   ./rdstest file.ts [dir]
@@ -23,6 +24,7 @@ static uint8_t *g_pes[PIDS];
 static size_t g_len[PIDS], g_cap[PIDS];
 static unsigned char g_rds[PIDS], g_pmt[PIDS];
 static char g_label[PIDS][512];
+static int g_traffic[PIDS];
 static rds_slide g_slides[PIDS];
 static int g_nslides[PIDS];
 static const char *g_dir;
@@ -42,6 +44,11 @@ static void pes_done(int pid) {
     if (rds_uecp_radiotext(p + off, n - off, t, sizeof(t)) && strcmp(t, g_label[pid])) {
         snprintf(g_label[pid], sizeof(g_label[pid]), "%s", t);
         printf("pid 0x%04x %9.1f  label (%zu bytes) \"%s\"\n", pid, pts, strlen(t), t);
+    }
+    int traffic = rds_uecp_traffic(p + off, n - off);
+    if (traffic >= 0 && traffic != g_traffic[pid]) {
+        g_traffic[pid] = traffic;
+        printf("pid 0x%04x %9.1f  TP %d, TA %d\n", pid, pts, traffic >> 1, traffic & 1);
     }
     const uint8_t *img;
     size_t size;
