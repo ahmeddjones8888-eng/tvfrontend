@@ -30,6 +30,51 @@ static uint16_t g0(uint8_t c) {
     }
 }
 
+/* ETSI TS 101 756, table 19 (the complete EBU Latin based repertoire of DAB) as
+ * Unicode. 0x0A (preferred line break) and 0x0B (end of headline) are a space,
+ * 0x1F (preferred word break) is nothing (0); 0x00 ends a label. */
+static const uint16_t ebu_latin[256] = {
+    0x0000, 0x0118, 0x012E, 0x0172, 0x0102, 0x0116, 0x010E, 0x0218, 0x021A, 0x010A, 0x0020, 0x0020,
+    0x0120, 0x0139, 0x017B, 0x0143, 0x0105, 0x0119, 0x012F, 0x0173, 0x0103, 0x0117, 0x010F, 0x0219,
+    0x021B, 0x010B, 0x0147, 0x011A, 0x0121, 0x013A, 0x017C, 0, 0x0020, 0x0021, 0x0022, 0x0023,
+    0x0142, 0x0025, 0x0026, 0x0027, 0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037, 0x0038, 0x0039, 0x003A, 0x003B,
+    0x003C, 0x003D, 0x003E, 0x003F, 0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F, 0x0050, 0x0051, 0x0052, 0x0053,
+    0x0054, 0x0055, 0x0056, 0x0057, 0x0058, 0x0059, 0x005A, 0x005B, 0x016E, 0x005D, 0x0141, 0x005F,
+    0x0104, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067, 0x0068, 0x0069, 0x006A, 0x006B,
+    0x006C, 0x006D, 0x006E, 0x006F, 0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x00AB, 0x016F, 0x00BB, 0x013D, 0x0126, 0x00E1, 0x00E0, 0x00E9, 0x00E8,
+    0x00ED, 0x00EC, 0x00F3, 0x00F2, 0x00FA, 0x00F9, 0x00D1, 0x00C7, 0x015E, 0x00DF, 0x00A1, 0x0178,
+    0x00E2, 0x00E4, 0x00EA, 0x00EB, 0x00EE, 0x00EF, 0x00F4, 0x00F6, 0x00FB, 0x00FC, 0x00F1, 0x00E7,
+    0x015F, 0x011F, 0x0131, 0x00FF, 0x0136, 0x0145, 0x00A9, 0x0122, 0x011E, 0x011B, 0x0148, 0x0151,
+    0x0150, 0x20AC, 0x00A3, 0x0024, 0x0100, 0x0112, 0x012A, 0x016A, 0x0137, 0x0146, 0x013B, 0x0123,
+    0x013C, 0x0130, 0x0144, 0x0171, 0x0170, 0x00BF, 0x013E, 0x00B0, 0x0101, 0x0113, 0x012B, 0x016B,
+    0x00C1, 0x00C0, 0x00C9, 0x00C8, 0x00CD, 0x00CC, 0x00D3, 0x00D2, 0x00DA, 0x00D9, 0x0158, 0x010C,
+    0x0160, 0x017D, 0x00D0, 0x013F, 0x00C2, 0x00C4, 0x00CA, 0x00CB, 0x00CE, 0x00CF, 0x00D4, 0x00D6,
+    0x00DB, 0x00DC, 0x0159, 0x010D, 0x0161, 0x017E, 0x0111, 0x0140, 0x00C3, 0x00C5, 0x00C6, 0x0152,
+    0x0177, 0x00DD, 0x00D5, 0x00D8, 0x00DE, 0x014A, 0x0154, 0x0106, 0x015A, 0x0179, 0x0164, 0x00F0,
+    0x00E3, 0x00E5, 0x00E6, 0x0153, 0x0175, 0x00FD, 0x00F5, 0x00F8, 0x00FE, 0x014B, 0x0155, 0x0107,
+    0x015B, 0x017A, 0x0165, 0x0127
+};
+
+/* a character as UTF-8 at out + *o (n bytes in all, one kept for the end): 0 = no room */
+static int put_utf8(uint32_t cp, char *out, size_t *o, size_t n) {
+    char u[4];
+    size_t k;
+    if (cp < 0x80) u[0] = (char) cp, k = 1;
+    else if (cp < 0x800) u[0] = (char) (0xC0 | cp >> 6), u[1] = (char) (0x80 | (cp & 0x3F)), k = 2;
+    else if (cp < 0x10000)
+        u[0] = (char) (0xE0 | cp >> 12), u[1] = (char) (0x80 | ((cp >> 6) & 0x3F)), u[2] = (char) (0x80 | (cp & 0x3F)), k = 3;
+    else
+        u[0] = (char) (0xF0 | cp >> 18), u[1] = (char) (0x80 | ((cp >> 12) & 0x3F)),
+        u[2] = (char) (0x80 | ((cp >> 6) & 0x3F)), u[3] = (char) (0x80 | (cp & 0x3F)), k = 4;
+    if (*o + k >= n) return 0;
+    memcpy(out + *o, u, k);
+    *o += k;
+    return 1;
+}
+
 /* CRC of a UECP frame: CCITT, preset to ones, inverted */
 static uint16_t crc16(const uint8_t *d, size_t len) {
     uint16_t crc = 0xFFFF;
@@ -46,17 +91,40 @@ static void to_utf8(const uint8_t *t, size_t len, char *out, size_t n) {
     for (size_t i = 0; i < len; i++) {
         uint16_t cp = g0(t[i]);
         if (!cp) continue;
-        char u[3];
-        size_t k;
-        if (cp < 0x80) u[0] = (char) cp, k = 1;
-        else if (cp < 0x800) u[0] = (char) (0xC0 | cp >> 6), u[1] = (char) (0x80 | (cp & 0x3F)), k = 2;
-        else u[0] = (char) (0xE0 | cp >> 12), u[1] = (char) (0x80 | ((cp >> 6) & 0x3F)), u[2] = (char) (0x80 | (cp & 0x3F)), k = 3;
-        if (o + k >= n) break;
-        memcpy(out + o, u, k);
-        o += k;
+        if (!put_utf8(cp, out, &o, n)) break;
     }
     while (o && out[o - 1] == ' ') o--;
     out[o] = 0;
+}
+
+/* The text of a DAB dynamic label in its character set (ETSI TS 101 756: 0 =
+ * EBU Latin, 6 = UCS-2, 15 = UTF-8) to UTF-8. 0 = a character set not known. */
+static int dab_to_utf8(int charset, const uint8_t *t, size_t len, char *out, size_t n) {
+    size_t o = 0;
+    if (n == 0) return 0;
+    if (charset == 0) {
+        for (size_t i = 0; i < len && t[i]; i++)
+            if (ebu_latin[t[i]] && !put_utf8(ebu_latin[t[i]], out, &o, n)) break;
+    } else if (charset == 6) {
+        for (size_t i = 0; i + 1 < len; i += 2) {
+            uint32_t cp = (uint32_t) (t[i] << 8 | t[i + 1]);
+            if (!cp) break;
+            if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD; /* no surrogates in UCS-2 */
+            if (!put_utf8(cp, out, &o, n)) break;
+        }
+    } else if (charset == 15) {
+        while (o < len && t[o]) o++;
+        if (o > n - 1) {
+            o = n - 1;
+            while (o && (t[o] & 0xC0) == 0x80) o--; /* not inside a character */
+        }
+        memcpy(out, t, o);
+    } else {
+        return 0;
+    }
+    while (o && out[o - 1] == ' ') o--;
+    out[o] = 0;
+    return 1;
 }
 
 #define UECP_MAX 300 /* a frame without its stuffing: at most 4 + 255 + 2 bytes */
@@ -85,10 +153,22 @@ static int frame(const uint8_t *s, size_t len, char *out, size_t n) {
     size_t mfl = 0;
     const uint8_t *msg = message(s, len, u, &mfl);
     if (!msg) return 0;
-    /* The whole dynamic label of DAB as it is (libdvbdab sends it after the
-     * RadioText): a manufacturer's specific command, MEC 0x2D, length, the
-     * designation "dl", the command 0x01, the text in UTF-8. RadioText has
-     * 64 characters; a longer label comes there in parts that take turns. */
+    /* The whole dynamic label of DAB as UECP carries one (IEC 62106-10: "DAB
+     * dynamic label message", libdvbdab 2.10 sends it after the RadioText): MEC
+     * 0xAA, length, the DAB character set in the high nibble, the text (up to
+     * 128 bytes). RadioText has 64 characters of the RDS character set; a
+     * longer label comes there in parts that take turns. */
+    if (mfl >= 4 && msg[0] == 0xAA && msg[1] >= 2 && (size_t) msg[1] + 2 <= mfl)
+        return dab_to_utf8(msg[2] >> 4, msg + 3, (size_t) msg[1] - 1, out, n) ? 2 : 0;
+    /* a label that ended: the dynamic label command (MEC 0x48, length, command
+     * in the low nibble) "remove label" (1) */
+    if (mfl >= 3 && msg[0] == 0x48 && msg[1] >= 1 && (size_t) msg[1] + 2 <= mfl && (msg[2] & 0x0F) == 1) {
+        if (n) out[0] = 0;
+        return n ? 2 : 0;
+    }
+    /* The same label as libdvbdab before 2.10 sent it (and still does): a
+     * manufacturer's specific command, MEC 0x2D, length, the designation
+     * "dl", the command 0x01, the text in UTF-8. */
     if (mfl >= 5 && msg[0] == 0x2D && msg[1] >= 3 && (size_t) msg[1] + 2 <= mfl && msg[2] == 'd' && msg[3] == 'l' &&
         msg[4] == 0x01) {
         size_t tl = (size_t) msg[1] - 3;
@@ -140,6 +220,10 @@ void rds_slide_init(rds_slide *s) {
 void rds_slide_free(rds_slide *s) {
     free(s->got);
     free(s->buf);
+    for (int i = 0; i < 16; i++) {
+        free(s->file[i].got);
+        free(s->file[i].buf);
+    }
     rds_slide_init(s);
 }
 
@@ -177,6 +261,53 @@ static int slide_piece(rds_slide *s, int id, unsigned piece, unsigned count, con
     return 1;
 }
 
+/* ---- the slideshow of RDS2 ---- */
+
+#define RDS2_SLIDESHOW 0xFF80
+#define RFT_FRAME 246
+#define RFT_FRAMES 666 /* a file of the RDS2 file transfer has at most 163 833 bytes */
+
+/* a frame of the image of a slide: 1 = the file is complete with it */
+static int file_frame(rds_slide *s, unsigned slide, unsigned version, unsigned frame, unsigned count, const uint8_t *b,
+                      size_t n) {
+    if (count == 0 || count > RFT_FRAMES || frame == 0 || frame > count || n == 0 || n > RFT_FRAME) return 0;
+    if (frame < count && n != RFT_FRAME) return 0; /* only the last one is shorter */
+    if (s->file[slide].count != count || s->file[slide].version != version) {
+        /* another image for this slide: what was there of the last one is of no use */
+        uint8_t *got = calloc(count, 1), *buf = malloc((size_t) count * RFT_FRAME);
+        if (!got || !buf) {
+            free(got);
+            free(buf);
+            return 0;
+        }
+        free(s->file[slide].got);
+        free(s->file[slide].buf);
+        s->file[slide].got = got;
+        s->file[slide].buf = buf;
+        s->file[slide].version = version;
+        s->file[slide].count = count;
+        s->file[slide].have = 0;
+        s->file[slide].last = 0;
+    }
+    if (s->file[slide].got[frame - 1]) return 0; /* sent again */
+    s->file[slide].got[frame - 1] = 1;
+    memcpy(s->file[slide].buf + (size_t) (frame - 1) * RFT_FRAME, b, n);
+    if (frame == count) s->file[slide].last = n;
+    return ++s->file[slide].have == count;
+}
+
+/* the image the directory says is on, when its file is complete and it was not given out yet */
+static int slide_on(rds_slide *s, const uint8_t **data, size_t *size) {
+    if (!s->on || s->on == s->shown) return 0;
+    unsigned slide = (s->on - 1) >> 3, version = (s->on - 1) & 7;
+    if (!s->file[slide].count || s->file[slide].version != version || s->file[slide].have < s->file[slide].count)
+        return 0;
+    s->shown = s->on;
+    *data = s->file[slide].buf;
+    *size = (size_t) (s->file[slide].count - 1) * RFT_FRAME + s->file[slide].last;
+    return 1;
+}
+
 int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **data, size_t *size) {
     int found = 0;
     for (size_t i = 0; i < len; i++) {
@@ -187,16 +318,44 @@ int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **d
         uint8_t u[UECP_MAX];
         size_t mfl = 0;
         const uint8_t *msg = message(d + i + 1, j - i - 1, u, &mfl);
-        /* MEC 0x2D, length, "dl", 0x02, slide, piece (2), pieces (2), the bytes */
-        if (msg && mfl >= 11 && msg[0] == 0x2D && msg[1] >= 9 && (size_t) msg[1] + 2 <= mfl && msg[2] == 'd' &&
-            msg[3] == 'l' && msg[4] == 0x02 &&
-            slide_piece(s, msg[5], (unsigned) (msg[6] << 8 | msg[7]), (unsigned) (msg[8] << 8 | msg[9]), msg + 10,
-                        (size_t) msg[1] - 8)) {
+        i = j;
+        if (!msg) continue;
+        int now = 0;
+        if (mfl >= 10 && msg[0] == 0x55 && msg[1] >= 8 && (size_t) msg[1] + 2 <= mfl &&
+            (msg[2] << 8 | msg[3]) == RDS2_SLIDESHOW) {
+            /* MEC 0x55, length, AID, file ID (6 bits), version (bits 4-2) and frames (10 bits), CRC flag and
+             * frame (10 bits), the bytes. The image of slide S is the file 4 * S (the next three: its texts). */
+            s->rds2 = 1;
+            if ((msg[4] & 0x03) == 0 &&
+                file_frame(s, (msg[4] & 0x3F) >> 2, (msg[5] >> 2) & 7, (unsigned) ((msg[7] & 3) << 8 | msg[8]),
+                           (unsigned) ((msg[5] & 3) << 8 | msg[6]), msg + 9, (size_t) msg[1] - 7))
+                now = slide_on(s, data, size);
+        } else if (mfl >= 11 && msg[0] == 0x56 && (msg[1] << 8 | msg[2]) == RDS2_SLIDESHOW) {
+            /* MEC 0x56 (no length), AID, configuration, the low byte of block A and blocks B to D: the
+             * directory trigger group. Block A: mode (bit 7, 0 = directory), toggle, 2 reserved, image
+             * (bit 3), its version; block B: the texts and, in its low nibble, the slide. */
+            s->rds2 = 1;
+            if (!(msg[4] & 0x80) && (msg[4] & 0x08)) {
+                s->on = 1 + 8u * (msg[6] & 0x0F) + (msg[4] & 7);
+                now = slide_on(s, data, size);
+            }
+        } else if (!s->rds2 && mfl >= 11 && msg[0] == 0x2D && msg[1] >= 9 && (size_t) msg[1] + 2 <= mfl &&
+                   msg[2] == 'd' && msg[3] == 'l' && msg[4] == 0x02 &&
+                   slide_piece(s, msg[5], (unsigned) (msg[6] << 8 | msg[7]), (unsigned) (msg[8] << 8 | msg[9]),
+                               msg + 10, (size_t) msg[1] - 8)) {
+            /* MEC 0x2D, length, "dl", 0x02, slide, piece (2), pieces (2), the bytes */
             *data = s->buf;
             *size = (size_t) (s->count - 1) * SLIDE_PIECE + s->last;
-            found = 1;
+            now = 1;
         }
-        i = j;
+        if (now) {
+            /* (the first image after tuning can come in both forms) */
+            uint32_t h = 2166136261u;
+            for (size_t k = 0; k < *size; k++) h = (h ^ (*data)[k]) * 16777619u;
+            if (!s->hashed || h != s->hash) found = 1;
+            s->hashed = 1;
+            s->hash = h;
+        }
     }
     return found;
 }

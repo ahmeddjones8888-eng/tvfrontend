@@ -55,7 +55,7 @@ static int g_rds_index = -1;
 static char g_radiotext[256];
 /* the slideshow of a DAB service: the pieces being collected, the slide that
  * is on (the image file) and its serial number (0 = none) */
-static rds_slide g_slide_parts = {-1, -1, 0, 0, 0, NULL, NULL};
+static rds_slide g_slide_parts = {.id = -1, .done = -1};
 static uint8_t *g_slide;
 static size_t g_slide_len;
 static unsigned g_slide_serial;

@@ -25,7 +25,9 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   With DAB from a tvheadend that uses libdvbdab 2.7 or later, the dynamic label is shown whole (a
   RadioText has 64 characters), and with a later one the slides of the station's slideshow take
   the place of the logo: the cover of the title that plays, the programme that is on, news -
-  whatever the station sends.
+  whatever the station sends. Both are read in the forms the RDS standard has for them (the DAB
+  dynamic label message of UECP and the slideshow of RDS2, as libdvbdab 2.10 sends them) and in
+  those of earlier versions of libdvbdab.
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any
