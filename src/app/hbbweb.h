@@ -78,6 +78,10 @@ int hbbweb_takes(int key);
 /* opened (also while the app is still loading) */
 int hbbweb_active(void);
 
+/* opened and in front: with Red or by a key it took - not an app that
+ * started by itself and shows only its hint (key mapping "HbbTV first") */
+int hbbweb_foreground(void);
+
 /* Key (app_key from keys.h): 1 = went to the app or closed HbbTV,
  * 0 = belongs to TVF (CH+/- close HbbTV and still belong to TVF) */
 int hbbweb_key(int key);

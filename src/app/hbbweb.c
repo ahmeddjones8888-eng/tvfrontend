@@ -195,6 +195,8 @@ static int auto_unseen(void) { return S.autostart && !S.layer; }
 
 int hbbweb_active(void) { return (S.visible || S.waiting) && !S.bg && !auto_unseen(); }
 
+int hbbweb_foreground(void) { return hbbweb_active() && !S.autostart; }
+
 /* ---------------- Loading ---------------- */
 
 /* Rewrite the entry point per broadcaster: [[regex, replacement]], first match wins,

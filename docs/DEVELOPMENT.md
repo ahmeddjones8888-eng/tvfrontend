@@ -150,7 +150,9 @@ does not come back by itself on that channel;
 red shows it again at once. The colour keys then work as described next for an
 open HbbTV app. Without a visible app green/yellow/blue open recordings, audio
 and teletext directly (short or long), red opens HbbTV, a long red press opens the
-settings. Long OK opens the programme info window as long as the app does not take OK.
+settings - also while an app that started by itself shows only its hint; a long
+red press closes such an app only once it is in front (opened with red, or it
+took a key). Long OK opens the programme info window as long as the app does not take OK.
 
 While HbbTV is open in its own renderer, the colour keys belong to the HbbTV app:
 short presses go to it (if its keyset requests them, otherwise only a hint is
@@ -205,7 +207,8 @@ Unknown keys are logged with their scancode.
 
 Green held (0.6 s) in live TV without HbbTV opens the settings page; a short press
 still opens the recordings. With the key layout "HbbTV first" a long red press
-opens it (while no HbbTV app is shown). Up/down select a row, OK or left/right change a choice,
+opens it (while no HbbTV app is in front: one that started by itself and shows
+only its hint does not count). Up/down select a row, OK or left/right change a choice,
 OK on a text row opens an on-screen keyboard (arrows + OK, the remote's digits type
 directly, Back discards). Changed values are shown in yellow; "Save and restart"
 writes them to the settings file and restarts TVF in place (same process, the

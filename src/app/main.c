@@ -1617,10 +1617,11 @@ static void color_short(int key) {
     on_key(key);
 }
 
-/* Colour key long: TVF (recordings, audio, teletext); Red long closes HbbTV,
- * and without a visible HbbTV it opens the settings - in both key layouts */
+/* Colour key long: TVF (recordings, audio, teletext); Red long closes HbbTV
+ * that is in front, and otherwise opens the settings - also over an app that
+ * started by itself and shows only its hint - in both key layouts */
 static void color_long(int key) {
-    if (key == KEY_RED && hbbweb_active()) {
+    if (key == KEY_RED && hbbweb_foreground()) {
         hbbweb_close("red long");
         osd_message(_("HbbTV closed"), 2000, 0);
         return;
