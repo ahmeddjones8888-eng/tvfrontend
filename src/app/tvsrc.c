@@ -661,6 +661,10 @@ static void play(int num, int initial) {
     tvsrc_play_info p;
     char url[1200], icon[1200];
     snprintf(url, sizeof(url), "htsp://%s:%d/%u", cfg.tvh_host, cfg.htsp_port, c->id);
+    /* radio: a profile of its own - one that makes PCM-able FLAC of the AAC
+     * of DAB+, which the TV does not decode */
+    if (c->radio && cfg.radio_profile[0])
+        snprintf(url + strlen(url), sizeof(url) - strlen(url), "?profile=%s", cfg.radio_profile);
     icon_url(c, icon, sizeof(icon));
     p.channel = c->num;
     p.name = c->name ? c->name : "";

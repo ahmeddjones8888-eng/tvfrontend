@@ -42,6 +42,13 @@ installation and usage are in the [README](../README.md).
   `MPEG` is refused). MP2 via minimp3 as PCM ran ~200 ms behind the picture on the G4 (the
   TV's PCM channel, not compensated); it stays for webOS 4 (ACB, not tried natively there)
   and with `"mpa":"pcm"`
+* FLAC (HTSP only) is decoded by TVF (src/player/flac_pcm.c) into the TV's PCM channel:
+  the AAC of DAB+ (frames of 960 samples) decodes neither on the TV nor right in every
+  player, and tvh passes it on without loss as FLAC with a transcode profile whose source
+  audio codec is "AAC with frames of 960 samples" (everything else is copied). Radio
+  channels are subscribed with that profile: setting `tvh.radio_profile` ("Profile for
+  radio", launch parameter `radioProfile`; for one run `tvhTest.radioProfile`). The
+  decoder is the same byte for byte as FFmpeg's (tools/flactest)
 * First picture after switching ~0.4–0.5 s (free-to-air), ~0.65–0.85 s (HD+);
   recording start/seek ~0.45 s
 
@@ -99,7 +106,7 @@ package `com.lsd.tvf.web`, or without the package the old location
 a remembered path without `run.sh` falls back to `auto`) – these setting
 parameters are remembered like the settings page,
 `dvrReadOnly` (1 = for tests: timers and resume positions are not written to tvh, only logged),
-`tvhTest` (for tests: `{"host":…,"user":…,"pass":…}` – tvh server and login of this run only,
+`tvhTest` (for tests: `{"host":…,"user":…,"pass":…}`, also `"htspPort"`, `"httpPort"`, `"radioProfile"` – tvh server and login of this run only,
 nothing is saved; a member that is left out keeps the stored value, `"host":""` = no server,
 then TVF searches the network as at the first start and shows the result instead of taking it;
 `{host}` in the egress rules stays the stored server, where the proxies run),

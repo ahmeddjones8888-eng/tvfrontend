@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "flac_pcm.h"
 #include "ts.h"
 
 #include <stdlib.h>
@@ -525,6 +526,7 @@ const char *es_codec_name(es_codec c) {
     case ES_AC3: return "AC-3";
     case ES_EAC3: return "E-AC-3";
     case ES_DTS: return "DTS";
+    case ES_FLAC: return "FLAC";
     case ES_TELETEXT: return "Teletext";
     case ES_DVBSUB: return "DVB subtitles";
     case ES_TEXTSUB: return "Teletext subtitles";
@@ -536,7 +538,8 @@ const char *es_codec_name(es_codec c) {
 int es_is_video(es_codec c) { return c == ES_H264 || c == ES_HEVC || c == ES_MPEG2V; }
 
 int es_is_audio(es_codec c) {
-    return c == ES_MPA || c == ES_AAC_ADTS || c == ES_AAC_LATM || c == ES_AC3 || c == ES_EAC3 || c == ES_DTS;
+    return c == ES_MPA || c == ES_AAC_ADTS || c == ES_AAC_LATM || c == ES_AC3 || c == ES_EAC3 || c == ES_DTS ||
+           c == ES_FLAC;
 }
 
 typedef struct {
@@ -601,6 +604,8 @@ int es_keyframe(es_codec c, const uint8_t *p, size_t n) {
 
 int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o) {
     memset(o, 0, sizeof(*o));
+    if (c == ES_FLAC) /* a packet is a frame; its header says it (the TV gets PCM) */
+        return flac_pcm_info(p, n, &o->sample_rate, &o->channels) == 0 && o->sample_rate ? 0 : -1;
     static const int aac_sr[16] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
                                    16000, 12000, 11025, 8000,  7350,  0,     0,     0};
     if (c == ES_AAC_ADTS) {

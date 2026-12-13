@@ -21,6 +21,7 @@ typedef struct {
     int htsp_port;           /* 9982 */
     int http_port;           /* 9981 (live stream) */
     char user[64], pass[64]; /* tvh user (HTSP, HTTP) */
+    char radio_profile[64];  /* tvh stream profile for radio channels ("": tvh's default) */
     int dvr_read_only;       /* test: do not write timers/positions to tvh */
 } tvsrc_cfg;
 

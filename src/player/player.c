@@ -4,6 +4,7 @@
 #include "hls.h"
 #include "htsp.h"
 #include "http.h"
+#include "flac_pcm.h"
 #include "mpa_pcm.h"
 #include "log.h"
 #include "smp_api.h"
@@ -187,8 +188,9 @@ struct player {
     es_audio_info ainfo;
     int have_ainfo;
     int64_t base90, ptd_ns;
-    int pcm_mode;        /* MP2 -> PCM via minimp3 */
+    int pcm_mode;        /* the TV gets PCM: MP2 via minimp3, FLAC via flac_pcm */
     mpa_pcm *mpa;
+    flac_pcm *flac;
     qitem *qhead, *qtail;
     size_t qbytes;
     int64_t last_vpts_ns, last_apts_ns, last_fed_vpts_ns, last_fed_apts_ns;
@@ -199,6 +201,7 @@ struct player {
     int64_t key_pts_ns;
 
     /* Counters */
+    uint64_t a_bad_frames; /* FLAC frames that did not decode */
     uint64_t bytes_in, v_fed, a_fed, v_bytes, a_bytes, full_retries, v_drop_prekey, a_drop_early, feed_errors,
         no_pts, pes_cc_err;
     uint64_t frames, dropped_frames, ev_buffull, ev_buflow;
@@ -341,6 +344,7 @@ static const char *audio_name(const player *b, es_codec c) {
     case ES_AAC_ADTS:
     case ES_AAC_LATM: return "AAC";
     case ES_MPA: return b->pcm_mode ? "PCM" : b->mpa_name;
+    case ES_FLAC: return "PCM";
     case ES_DTS: return "DTS";
     default: return NULL;
     }
@@ -504,6 +508,13 @@ static void pcm_out(void *user, const int16_t *pcm, int samples, int64_t pts90, 
 }
 
 static void feed_audio(player *b, const uint8_t *data, size_t len, int64_t pts90) {
+    if (b->pcm_mode && b->acodec == ES_FLAC) {
+        if (!b->flac) b->flac = flac_pcm_new();
+        if (b->flac && flac_pcm_push(b->flac, data, len, pts90 == TS_NO_PTS ? -1 : pts90, pcm_out, b) &&
+            b->a_bad_frames++ % 100 == 0)
+            mt_log("[player] FLAC: %llu frames did not decode", (unsigned long long) b->a_bad_frames);
+        return;
+    }
     if (b->pcm_mode) {
         if (!b->mpa) b->mpa = mpa_pcm_new();
         if (b->mpa) mpa_pcm_push(b->mpa, data, len, pts90 == TS_NO_PTS ? -1 : pts90, pcm_out, b);
@@ -659,6 +670,7 @@ static const char *codec_key(es_codec c) {
     case ES_AAC_ADTS: return "aac";
     case ES_AAC_LATM: return "latm";
     case ES_DTS: return "dts";
+    case ES_FLAC: return "flac";
     default: return "";
     }
 }
@@ -678,6 +690,7 @@ static int audio_rank(const player *b, const ts_es *e) {
     case ES_AC3:
     case ES_EAC3: r = 40; break;
     case ES_AAC_ADTS: r = 30; break;
+    case ES_FLAC: r = 25; break;
     case ES_AAC_LATM: r = 20; break;
     case ES_MPA: r = 10; break;
     default: r = 0; break;
@@ -739,7 +752,7 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
     b->vcodec = vi >= 0 ? pmt->es[vi].codec : ES_NONE;
     b->apid = apid;
     b->acodec = b->apid >= 0 ? pmt->es[ai].codec : ES_NONE;
-    b->pcm_mode = (b->acodec == ES_MPA && !strcasecmp(b->mpa_name, "pcm"));
+    b->pcm_mode = (b->acodec == ES_MPA && !strcasecmp(b->mpa_name, "pcm")) || b->acodec == ES_FLAC;
     b->maxw = b->cfg_maxw > 0 ? b->cfg_maxw : (b->vcodec == ES_HEVC ? 3840 : 1920);
     b->maxh = b->cfg_maxh > 0 ? b->cfg_maxh : (b->vcodec == ES_HEVC ? 2160 : 1080);
     if (b->radio)
@@ -925,7 +938,7 @@ static es_codec htsp_codec(const char *t) {
     } m[] = {{"H264", ES_H264},       {"HEVC", ES_HEVC},         {"MPEG2VIDEO", ES_MPEG2V},
              {"MPEG2AUDIO", ES_MPA},  {"AC3", ES_AC3},           {"EAC3", ES_EAC3},
              {"AAC", ES_AAC_ADTS},    {"TELETEXT", ES_TELETEXT}, {"DVBSUB", ES_DVBSUB},
-             {"TEXTSUB", ES_TEXTSUB}};
+             {"TEXTSUB", ES_TEXTSUB}, {"FLAC", ES_FLAC}};
     for (size_t i = 0; i < sizeof(m) / sizeof(m[0]); i++)
         if (!strcmp(t, m[i].name)) return m[i].c;
     return ES_OTHER;
@@ -1099,11 +1112,13 @@ static void decode_restart(player *b) {
     q_clear(b);
     mpa_pcm_free(b->mpa);
     b->mpa = NULL;
+    flac_pcm_free(b->flac);
+    b->flac = NULL;
     b->state = ST_WAIT_KEY;
     b->base90 = 0;
     b->ptd_ns = 0;
     b->last_vpts_ns = b->last_apts_ns = b->last_fed_vpts_ns = b->last_fed_apts_ns = 0;
-    b->v_fed = b->a_fed = b->v_drop_prekey = b->a_drop_early = 0;
+    b->v_fed = b->a_fed = b->v_drop_prekey = b->a_drop_early = b->a_bad_frames = 0;
     b->s0 = t; /* time the restart like a zap */
     b->t_key = b->t_load_call = b->t_load_ret = b->t_loadcompleted = b->t_playing = b->t_first_frame = 0;
     b->t_first_byte = b->t_http = t;
@@ -1538,6 +1553,8 @@ static void reset_session(player *b) {
     b->http_status = 0;
     mpa_pcm_free(b->mpa);
     b->mpa = NULL;
+    flac_pcm_free(b->flac);
+    b->flac = NULL;
     b->pcm_mode = 0;
     b->vpid = b->apid = -1;
     b->radio = 0;
@@ -1552,7 +1569,7 @@ static void reset_session(player *b) {
     b->t_http = b->t_first_byte = b->t_pmt = b->t_key = b->t_load_call = b->t_load_ret = 0;
     b->t_loadcompleted = b->t_playing = b->t_first_frame = 0;
     b->bytes_in = b->v_fed = b->a_fed = b->v_bytes = b->a_bytes = b->full_retries = 0;
-    b->v_drop_prekey = b->a_drop_early = b->feed_errors = b->no_pts = b->pes_cc_err = 0;
+    b->v_drop_prekey = b->a_drop_early = b->a_bad_frames = b->feed_errors = b->no_pts = b->pes_cc_err = 0;
     b->frames = b->dropped_frames = b->ev_buffull = b->ev_buflow = 0;
     b->frames31 = b->last_stats_frames31 = 0;
     b->bad_logged = 0;
@@ -2496,6 +2513,8 @@ void player_stop(player *b) {
     free(ctx);
     mpa_pcm_free(b->mpa);
     b->mpa = NULL;
+    flac_pcm_free(b->flac);
+    b->flac = NULL;
     b->state = ST_DONE;
 }
 

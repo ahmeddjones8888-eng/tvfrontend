@@ -146,6 +146,7 @@ static void build_items(void) {
     add(T_NUMBER, "tvh.htsp_port", N_("HTSP port"));
     add(T_TEXT, "tvh.user", N_("User"));
     add(T_PASSWORD, "tvh.pass", N_("Password"));
+    add(T_TEXT, "tvh.radio_profile", N_("Profile for radio"));
     add(T_HEADER, NULL, N_("HbbTV"));
     add_choice("hbbtv.egress", N_("Internet access"), EG_V, EG_L, 3);
     add(T_TEXT, EGRESS_PROXY, N_("Fixed proxy"));

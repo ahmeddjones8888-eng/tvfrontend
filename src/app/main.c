@@ -151,7 +151,7 @@ static int g_keys_hbbtv;
  * is set (then the result decides); the settings opened once for the login */
 static int g_finding, g_find_first, g_noaccess_shown;
 /* test: tvh server and login of this run only, not saved (launch parameter
- * "tvhTest": {"host", "user", "pass"}) */
+ * "tvhTest": {"host", "user", "pass", "htspPort", "httpPort", "radioProfile"}) */
 static cJSON *g_tvh_test;
 
 static void on_signal(int s) {
@@ -253,7 +253,8 @@ static void track_label(const player_track *all, int count, int i, char *out, si
     static const struct {
         const char *code, *name;
     } c[] = {{"ac3", "Dolby Digital"}, {"eac3", "Dolby Digital Plus"}, {"mp2", "Stereo"},
-             {"aac", "AAC"},           {"latm", "AAC"},                {"dts", "DTS"}};
+             {"aac", "AAC"},           {"latm", "AAC"},                {"dts", "DTS"},
+             {"flac", "FLAC"}};
     char name[64];
     (void) count;
     const char *lang = t->lang;
@@ -2335,9 +2336,11 @@ int main(int argc, char *argv[]) {
     {
         /* launch parameter -> setting: tvh credentials "tvhUser"/"tvhPass", "webBundle"
          * (tvf-web), "hbbtvEgress" ("rules", "direct"
-         * or proxy), "lang" ("de", "en" ..., "auto" = TV) */
+         * or proxy), "lang" ("de", "en" ..., "auto" = TV), "radioProfile" (tvh profile
+         * for radio channels) */
         static const char *const map[][2] = {{"webBundle", "web.bundle"}, {"lang", "ui.lang"},
-                                             {"hbbtvEgress", "hbbtv.egress"}};
+                                             {"hbbtvEgress", "hbbtv.egress"},
+                                             {"radioProfile", "tvh.radio_profile"}};
         for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
             if (*jstr(params, map[i][0])) prefs_set(map[i][1], cJSON_CreateString(jstr(params, map[i][0])));
         /* formerly: channel source Bridge, live stream via HTTP, dvb-buffer server,
@@ -2475,12 +2478,21 @@ int main(int argc, char *argv[]) {
     {
         tvsrc_cfg tc = {.htsp_port = cfg_int("tvh.htsp_port"), .http_port = cfg_int("tvh.http_port")};
         snprintf(tc.tvh_host, sizeof(tc.tvh_host), "%.63s", host);
+        cfg_get("tvh.radio_profile", tc.radio_profile, sizeof(tc.radio_profile));
         const cJSON *u = prefs_get("tvh.user"), *pw = prefs_get("tvh.pass");
         if (cJSON_IsString(u)) snprintf(tc.user, sizeof(tc.user), "%s", u->valuestring);
         if (cJSON_IsString(pw)) snprintf(tc.pass, sizeof(tc.pass), "%s", pw->valuestring);
         if (cJSON_GetObjectItemCaseSensitive(g_tvh_test, "user")) {
             snprintf(tc.user, sizeof(tc.user), "%s", jstr(g_tvh_test, "user"));
             snprintf(tc.pass, sizeof(tc.pass), "%s", jstr(g_tvh_test, "pass"));
+        }
+        {
+            const cJSON *hp = cJSON_GetObjectItemCaseSensitive(g_tvh_test, "htspPort"),
+                        *wp = cJSON_GetObjectItemCaseSensitive(g_tvh_test, "httpPort");
+            if (cJSON_IsNumber(hp)) tc.htsp_port = (int) hp->valuedouble;
+            if (cJSON_IsNumber(wp)) tc.http_port = (int) wp->valuedouble;
+            if (cJSON_GetObjectItemCaseSensitive(g_tvh_test, "radioProfile"))
+                snprintf(tc.radio_profile, sizeof(tc.radio_profile), "%s", jstr(g_tvh_test, "radioProfile"));
         }
         pmtinfo_init(tc.tvh_host, tc.http_port, tc.user, tc.pass);
         {
