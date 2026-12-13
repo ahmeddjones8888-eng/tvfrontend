@@ -16,8 +16,8 @@
  * character set, a longer label comes there in parts): the "DAB dynamic label
  * message" of UECP (MEC 0xAA: the DAB character set and up to 128 bytes), a
  * label removed with the dynamic label command 1 (MEC 0x48), or the
- * manufacturer's command "dl" 0x01 of libdvbdab before 2.10 (UTF-8).
- * 1 = one was there, 0 = none. */
+ * manufacturer's command "dl" 0x01 of libdvbdab before 2.10 (UTF-8; deprecated,
+ * see below). 1 = one was there, 0 = none. */
 int rds_uecp_radiotext(const uint8_t *d, size_t len, char *out, size_t n);
 
 /* The slideshow of a DAB service (an image now and then: the cover of the
@@ -34,6 +34,10 @@ int rds_uecp_radiotext(const uint8_t *d, size_t len, char *out, size_t n);
  *   the number of the slide, the number of the piece and of the pieces (2
  *   bytes each) and up to 240 bytes of the file. Left alone once the stream
  *   has the first form.
+ *
+ * The "dl" commands (0x01 and 0x02) are deprecated: libdvbdab marks them so
+ * after 2.10.0 and stops sending them in a later version, and a later release
+ * of TVF no longer reads them.
  *
  * A slide is sent again every 20 s. */
 typedef struct {
