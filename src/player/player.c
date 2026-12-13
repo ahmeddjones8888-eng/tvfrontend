@@ -689,8 +689,11 @@ static int audio_rank(const player *b, const ts_es *e) {
     switch (e->codec) {
     case ES_AC3:
     case ES_EAC3: r = 40; break;
+    /* FLAC is DAB+ decoded once by tvheadend: a service that also has the AAC-LC
+     * of a second encoding (libdvbdab aac=lc+latm through a radio profile) plays
+     * the FLAC */
+    case ES_FLAC: r = 35; break;
     case ES_AAC_ADTS: r = 30; break;
-    case ES_FLAC: r = 25; break;
     case ES_AAC_LATM: r = 20; break;
     case ES_MPA: r = 10; break;
     default: r = 0; break;
