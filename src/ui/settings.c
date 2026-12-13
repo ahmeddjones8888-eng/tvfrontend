@@ -74,6 +74,8 @@ static const char *const SK_L[] = {N_("off"), "1 min",  "2 min",  "3 min",  "4 m
 static const char *const KL_L[] = {N_("Standard"), N_("HbbTV first")};
 static const char *const EG_L[] = {N_("Rules per channel"), N_("Direct"), N_("Fixed proxy")};
 /* HbbTV device identification (User-Agent, main.c hbbtv_ua_device) */
+static const char *const TA_V[] = {"switch", "off"};
+static const char *const TA_L[] = {N_("Switch over"), N_("Off")};
 static const char *const UA_V[] = {"auto", "webos6", "lg2024"};
 static const char *const UA_L[] = {N_("This TV"), N_("LG 2021 (webOS 6)"), N_("LG from 2024")};
 
@@ -147,6 +149,7 @@ static void build_items(void) {
     add(T_TEXT, "tvh.user", N_("User"));
     add(T_PASSWORD, "tvh.pass", N_("Password"));
     add(T_TEXT, "tvh.radio_profile", N_("Profile for radio"));
+    add_choice("radio.ta", N_("Traffic announcements of other stations"), TA_V, TA_L, 2);
     add(T_HEADER, NULL, N_("HbbTV"));
     add_choice("hbbtv.egress", N_("Internet access"), EG_V, EG_L, 3);
     add(T_TEXT, EGRESS_PROXY, N_("Fixed proxy"));

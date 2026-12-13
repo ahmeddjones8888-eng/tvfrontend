@@ -224,6 +224,28 @@ int rds_uecp_traffic(const uint8_t *d, size_t len) {
     return flags;
 }
 
+int rds_uecp_other_traffic(const uint8_t *d, size_t len, uint16_t *pi_on) {
+    int ta = -1;
+    for (size_t i = 0; i < len; i++) {
+        if (d[i] != 0xFE) continue;
+        size_t j = i + 1;
+        while (j < len && d[j] != 0xFF) j++;
+        if (j >= len) break;
+        uint8_t u[UECP_MAX];
+        size_t mfl = 0;
+        const uint8_t *msg = message(d + i + 1, j - i - 1, u, &mfl);
+        /* free-format group (MEC 0x24): group type and version, buffer
+         * configuration and the 5 low bits of block 2, blocks 3 and 4; group
+         * 14B: TP(ON) bit 4, TA(ON) bit 3 of those 5 bits, PI(ON) in block 4 */
+        if (msg && mfl >= 7 && msg[0] == 0x24 && msg[1] == (14 << 1 | 1)) {
+            ta = (msg[2] >> 3) & 1;
+            *pi_on = (uint16_t) (msg[5] << 8 | msg[6]);
+        }
+        i = j;
+    }
+    return ta;
+}
+
 /* ---------------- the slideshow ---------------- */
 
 #define SLIDE_PIECE 240

@@ -5,8 +5,8 @@
  * Takes the RDS streams (PMT stream type 0x89) of a TS file - e.g. a DAB
  * service of tvheadend, /stream/service/<uuid>?profile=pass - and gives each
  * PES payload to src/core/rds.c as the player does with the packets of HTSP.
- * Prints the label and TP/TA whenever they change and each slide that is to
- * be shown (bytes, kind, FNV-1a hash); with a directory the slides are
+ * Prints the label and TP/TA whenever they change, each group 14B (a traffic
+ * announcement at another station) and each slide that is to be shown (bytes, kind, FNV-1a hash); with a directory the slides are
  * written there.
  *
  *   cc -O2 -Wall -Wextra -Isrc/core tools/rdstest.c src/core/rds.c -o rdstest
@@ -45,6 +45,9 @@ static void pes_done(int pid) {
         snprintf(g_label[pid], sizeof(g_label[pid]), "%s", t);
         printf("pid 0x%04x %9.1f  label (%zu bytes) \"%s\"\n", pid, pts, strlen(t), t);
     }
+    uint16_t pi_on = 0;
+    int other = rds_uecp_other_traffic(p + off, n - off, &pi_on);
+    if (other >= 0) printf("pid 0x%04x %9.1f  EON: TA(ON) %d at PI %04X\n", pid, pts, other, pi_on);
     int traffic = rds_uecp_traffic(p + off, n - off);
     if (traffic >= 0 && traffic != g_traffic[pid]) {
         g_traffic[pid] = traffic;

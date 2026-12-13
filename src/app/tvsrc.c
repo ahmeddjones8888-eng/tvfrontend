@@ -120,6 +120,7 @@ typedef struct {
     int dvb;
     int iptv1; /* first service is IPTV (no DVB mux) */
     int radio; /* all its services are radio services (tvh service type "Radio") */
+    uint16_t sid[4]; /* service ids of its services (tvh fork: "sid"; DAB: the SId), 0 = none */
     tvev **ev; /* sorted by start */
     int nev, cev;
 } tvch;
@@ -305,10 +306,12 @@ static void ch_apply(const cJSON *j) {
         c->dvb = 0;
         int nsv = 0, nradio = 0;
         const cJSON *s;
+        memset(c->sid, 0, sizeof(c->sid));
         cJSON_ArrayForEach(s, sv) {
             const char *n = jstr(s, "name");
             const char *ty = jstr(s, "type");
             if (n && svc_is_dvb(n)) c->dvb = 1;
+            if (nsv < 4 && jhas(s, "sid")) c->sid[nsv] = (uint16_t) jnum(s, "sid");
             nsv++;
             if (ty && !strcmp(ty, "Radio")) nradio++;
         }
@@ -588,6 +591,18 @@ int tvsrc_channels_kind(uint32_t tag, int radio, int *nums, int max) {
     return k;
 }
 
+int tvsrc_channel_by_sid(unsigned sid) {
+    if (!sid) return 0;
+    int best = 0;
+    MAP_EACH(chans, i) {
+        const tvch *c = chans.v[i];
+        if (!c->radio || !c->num) continue;
+        for (int k = 0; k < 4; k++)
+            if (c->sid[k] == sid && (!best || c->num < best)) best = c->num;
+    }
+    return best;
+}
+
 int tvsrc_channel_radio(int num) {
     const tvch *c = ch_by_num(num);
     return c && c->radio;
@@ -863,6 +878,13 @@ void tvsrc_step(int dir) { step(dir); }
 
 void tvsrc_tune_last(void) {
     if (last) play(last, 0);
+}
+
+void tvsrc_tune_keep_last(int num) {
+    int l = last;
+    play(num, 0);
+    if (l) last = l;
+    save_state();
 }
 
 void tvsrc_tune_current(void) {

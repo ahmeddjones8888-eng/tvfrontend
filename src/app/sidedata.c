@@ -9,6 +9,7 @@
 #include "pmtinfo.h"
 #include "rds.h"
 
+#include <time.h>
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -54,6 +55,15 @@ static int g_ait_index = -1;
 static int g_rds_index = -1;
 static char g_radiotext[256];
 static int g_traffic; /* TP (bit 1) and TA (bit 0) of the RDS of the channel */
+static uint16_t g_other_pi; /* EON: the station with a traffic announcement for it, 0 = none */
+static long long g_other_at; /* when its group 14B (TA(ON) on) came last, ms */
+#define OTHER_TRAFFIC_MS 10000 /* without the group for so long the announcement is over (sent every 3 s) */
+
+static long long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 /* the slideshow of a DAB service: the pieces being collected, the slide that
  * is on (the image file) and its serial number (0 = none) */
 static rds_slide g_slide_parts = {.id = -1, .done = -1};
@@ -298,6 +308,7 @@ static void on_start(void *user, unsigned long channel, const player_side_stream
     if (channel != g_channel || rds_index < 0) {
         g_radiotext[0] = 0;
         g_traffic = 0;
+        g_other_pi = 0;
         slide_clear();
     }
     g_rds_index = rds_index;
@@ -371,6 +382,16 @@ static void on_data(void *user, int index, const uint8_t *d, size_t len, long lo
             mt_log("[side] RDS: TP %d, TA %d", traffic >> 1, traffic & 1);
             g_traffic = traffic;
         }
+        uint16_t pi = 0;
+        int other = rds_uecp_other_traffic(d, len, &pi);
+        if (other == 1) {
+            if (pi != g_other_pi) mt_log("[side] RDS: traffic announcement at PI %04X", pi);
+            g_other_pi = pi;
+            g_other_at = now_ms();
+        } else if (other == 0 && pi == g_other_pi) {
+            mt_log("[side] RDS: traffic announcement at PI %04X over", pi);
+            g_other_pi = 0;
+        }
         const uint8_t *img;
         size_t n;
         if (rds_uecp_slide(&g_slide_parts, d, len, &img, &n)) {
@@ -423,6 +444,7 @@ void sidedata_reset(void) {
     g_rds_index = -1;
     g_radiotext[0] = 0;
     g_traffic = 0;
+    g_other_pi = 0;
     slide_clear();
     se_clear();
     pthread_mutex_unlock(&g_lock);
@@ -433,6 +455,13 @@ int sidedata_radiotext(char *out, size_t n) {
     snprintf(out, n, "%s", g_radiotext);
     pthread_mutex_unlock(&g_lock);
     return out[0] != 0;
+}
+
+unsigned sidedata_other_traffic(void) {
+    pthread_mutex_lock(&g_lock);
+    unsigned pi = g_other_pi && now_ms() - g_other_at < OTHER_TRAFFIC_MS ? g_other_pi : 0;
+    pthread_mutex_unlock(&g_lock);
+    return pi;
 }
 
 int sidedata_traffic(void) {

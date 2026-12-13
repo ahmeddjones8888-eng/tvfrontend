@@ -47,6 +47,10 @@ int sidedata_radiotext(char *out, size_t n);
  * has them) and TA (bit 0, one is on now); 0 = none said */
 int sidedata_traffic(void);
 
+/* a traffic announcement for the channel at another station (RDS EON): the
+ * PI of that one (DAB: its SId), 0 = none */
+unsigned sidedata_other_traffic(void);
+
 /* The slide of the slideshow of the channel that is on (DAB, see rds.h): its
  * serial number, 0 = none. When that is not `have`, the image file in *data
  * (malloc, the caller frees it) and *len; else NULL. */

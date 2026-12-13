@@ -32,7 +32,11 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   2.10 then shows the label as RadioText in parts and no slides.
   Traffic announcements (RDS TP and TA; with DAB from libdvbdab 2.12, which takes them from the
   announcements of DAB): "TP" after the name of a station that has them, and while one is on
-  "Traffic announcement" under it.
+  "Traffic announcement" under it. A station whose announcements another one carries (DAB: a
+  cluster, BR24 and BAYERN 3 say) gets that one's PI in its RDS (EON); TVF then plays that
+  station for the announcement and goes back when it is over, as a car radio does - setting
+  "Traffic announcements of other stations" (default: switch over). It needs a tvheadend that
+  gives the service ids of the channels (the tvheadend fork, hctlnet/tvheadend#24).
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any

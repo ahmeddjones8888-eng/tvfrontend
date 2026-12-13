@@ -26,6 +26,13 @@ int rds_uecp_radiotext(const uint8_t *d, size_t len, char *out, size_t n);
  * one is on now); -1 = the packet has none. */
 int rds_uecp_traffic(const uint8_t *d, size_t len);
 
+/* A traffic announcement at another station that may interrupt this one
+ * (EON: the RDS group 14B in a free-format group of UECP, MEC 0x24; libdvbdab
+ * from 2.12 sends it for a service of the cluster of a DAB announcement that
+ * another service carries): of the last such group in the packet, TA(ON) (1
+ * on now, 0 over) and the PI of that station into *pi_on; -1 = none. */
+int rds_uecp_other_traffic(const uint8_t *d, size_t len, uint16_t *pi_on);
+
 /* The slideshow of a DAB service (an image now and then: the cover of the
  * title, the programme that is on, news ...), in the same stream. Two forms:
  *

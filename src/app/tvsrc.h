@@ -96,6 +96,12 @@ int tvsrc_group_name(uint32_t tag, char *out, size_t n);
 int tvsrc_channels_kind(uint32_t tag, int radio, int *nums, int max);
 /* the channel is a radio channel (all its services are radio services) */
 int tvsrc_channel_radio(int num);
+/* the radio channel (the lowest number) one of whose services has this
+ * service id (DAB: the SId, RDS: the PI; tvh fork), 0 = none */
+int tvsrc_channel_by_sid(unsigned sid);
+/* play channel num without making the one before it the previous channel
+ * (a switch for a traffic announcement and back) */
+void tvsrc_tune_keep_last(int num);
 int tvsrc_channel_meta(int num, char *name, size_t nn, char *icon, size_t ni);
 /* known events of the channel, by start time */
 int tvsrc_events(int num, tvsrc_event *out, int max);

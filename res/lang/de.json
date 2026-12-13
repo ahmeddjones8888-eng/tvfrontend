@@ -232,5 +232,9 @@
   "No signal": "Kein Signal",
   "Screen protection: dim after": "Bildschutz: abdunkeln nach",
   "Screen protection: panel off after": "Bildschutz: Panel aus nach",
-  "Traffic announcement": "Verkehrsdurchsage"
+  "Traffic announcement": "Verkehrsdurchsage",
+  "Traffic announcements of other stations": "Verkehrsdurchsagen anderer Sender",
+  "Switch over": "Umschalten",
+  "Off": "Aus",
+  "Traffic announcement on %s": "Verkehrsdurchsage auf %s"
 }

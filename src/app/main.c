@@ -594,6 +594,63 @@ static void radio_update(void) {
     radio_tick();
 }
 
+/* ---------------- Traffic announcements ---------------- */
+
+/* A radio station whose cluster has a traffic announcement that another
+ * station carries says so in its RDS (EON, the PI of that one; libdvbdab
+ * 2.12 for DAB). With "radio.ta" = switch TVF plays the channel of that one
+ * (tvh fork: the service ids of the channels) for it, and the first one
+ * again when its own TA went off - or did not come on within TA_WAIT_MS.
+ * Another channel tuned meanwhile ends it without going back. The previous
+ * channel stays what it was. */
+#define TA_WAIT_MS 10000
+#define TA_AGAIN_MS 300000 /* after going back without a TA seen there: not again to the same one for so long */
+static int g_ta_switch;
+static struct {
+    int from, to, seen;
+    unsigned pi, done_pi;
+    uint32_t at, done_at, done_for;
+} ta;
+
+static void ta_update(void) {
+    if (!g_ta_switch) return;
+    uint32_t now = SDL_GetTicks();
+    if (ta.to) {
+        if (app.channel != ta.to) {
+            mt_log("[app] traffic announcement: channel %d tuned meanwhile, not going back", app.channel);
+            ta.to = 0;
+            return;
+        }
+        int t = sidedata_traffic();
+        if (t & 1) ta.seen = 1;
+        if ((ta.seen && !(t & 1)) || (!ta.seen && now - ta.at >= TA_WAIT_MS)) {
+            mt_log("[app] traffic announcement on %d %s: back to %d", ta.to, ta.seen ? "over" : "not seen", ta.from);
+            ta.done_pi = ta.pi;
+            ta.done_at = now;
+            ta.done_for = ta.seen ? TA_WAIT_MS : TA_AGAIN_MS;
+            ta.to = 0;
+            tvsrc_tune_keep_last(ta.from);
+        }
+        return;
+    }
+    unsigned pi = sidedata_other_traffic();
+    if (!pi || !app.url[0] || app.background || recplay_active() || !tvsrc_channel_radio(app.channel)) return;
+    if (pi == ta.done_pi && now - ta.done_at < ta.done_for) return; /* just back from it */
+    int ch = tvsrc_channel_by_sid(pi);
+    if (!ch || ch == app.channel) return;
+    char name[128] = "", msg[256];
+    tvsrc_channel_meta(ch, name, sizeof(name), NULL, 0);
+    mt_log("[app] traffic announcement at PI %04X: switching from %d to %d %s", pi, app.channel, ch, name);
+    ta.from = app.channel;
+    ta.to = ch;
+    ta.seen = 0;
+    ta.at = now;
+    ta.pi = pi;
+    snprintf(msg, sizeof(msg), _("Traffic announcement on %s"), name);
+    osd_message(msg, 4000, 0);
+    tvsrc_tune_keep_last(ch);
+}
+
 /* ---------------- Screen protection (OLED) ---------------- */
 
 /* over a still picture after so long without a key: dimmed (stage 1), the
@@ -1521,6 +1578,7 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.saver_dim")) snprintf(out, n, "1");
     else if (!strcmp(key, "ui.saver_dark")) snprintf(out, n, "5");
     else if (!strcmp(key, "ui.lang")) snprintf(out, n, "auto");
+    else if (!strcmp(key, "radio.ta")) snprintf(out, n, "switch");
     else if (!strcmp(key, "kore.name")) snprintf(out, n, "TVF");
     else if (!strcmp(key, "kore.http_port")) snprintf(out, n, "8080");
     else if (!strcmp(key, "kore.tcp_port")) snprintf(out, n, "9090");
@@ -2384,6 +2442,10 @@ int main(int argc, char *argv[]) {
         saver_t1_ms = (uint32_t) dim * 60000;
         saver_t2_ms = (uint32_t) dark * 60000;
         mt_log("[app] screen protection: dim after %d min, panel off after %d min (0 = off)", dim, dark);
+        char ta_mode[16];
+        cfg_get("radio.ta", ta_mode, sizeof(ta_mode));
+        g_ta_switch = !strcmp(ta_mode, "switch");
+        mt_log("[app] traffic announcements of other stations: %s", g_ta_switch ? "switch over" : "off");
     }
 
     signal(SIGINT, on_signal);
@@ -2760,6 +2822,7 @@ int main(int argc, char *argv[]) {
         }
         reception_tick();
         radio_update();
+        ta_update();
         saver_update();
         recplay_tick();
         info_tick();
