@@ -13,6 +13,7 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 <img src="docs/screenshots/info.jpg" width="49%" alt="Programme info">
 <img src="docs/screenshots/teletext.png" width="49%" alt="Teletext">
 <img src="docs/screenshots/hbbtv.jpg" width="49%" alt="HbbTV red-button app">
+<img src="docs/screenshots/radio.png" width="49%" alt="Radio: DAB with the station's slideshow">
 </p>
 
 ## Features
