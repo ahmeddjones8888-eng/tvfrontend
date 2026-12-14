@@ -37,6 +37,11 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   station for the announcement and goes back when it is over, as a car radio does - setting
   "Traffic announcements of other stations" (default: switch over). It needs a tvheadend that
   gives the service ids of the channels (the tvheadend fork, hctlnet/tvheadend#24).
+  DAB+ without loss: the AAC of DAB+ (frames of 960 samples) plays neither on the TV nor right
+  in every player. tvheadend can pass it on as FLAC with a transcode profile whose source audio
+  codec is "AAC with frames of 960 samples" (in the tvheadend fork with "DAB+ audio" set to
+  AAC-LC and LATM); name that profile in the setting *Profile for radio*, and TVF plays radio
+  channels through it and decodes the FLAC itself.
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any
@@ -147,7 +152,9 @@ In tvheadend:
 - Mark the muxes to keep warm: Configuration → DVB Inputs → Muxes, *Prebuffer (instant zapping)*.
 - Optionally keep the last watched muxes warm too: Configuration → Stream → Instant Zapping,
   *Recently used muxes kept warm* (0 = off).
-- Every warm mux holds a tuner, with a low weight: recordings and viewers still get it when needed.
+- Muxes are kept warm only while a client streams, and for 30 s after the last one stopped.
+  Every warm mux then holds a tuner, with a low weight: recordings and viewers still get it when
+  needed.
 
 The fork can also choose the HbbTV proxy per channel: put channels into an *internal* channel tag
 named `hbbtv-proxy <proxy URL>` (or `hbbtv-proxy direct`). TVF sends their HbbTV traffic through that
@@ -205,7 +212,7 @@ Wi-Fi/LAN*).
 ### Settings
 
 All settings are on the settings page (**hold red**): language, key layout, screen protection, server address and
-login, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
+login, the profile for radio, traffic announcements of other stations, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
 with *Save and restart*.
 
 ## Troubleshooting
