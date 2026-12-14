@@ -128,7 +128,7 @@ Press *Save and restart*.
 ### 5. HbbTV (optional)
 
 HbbTV runs in a separate browser add-on package, `com.lsd.tvf.web` (large, ~120 MB), built from the
-[wpe-webos](https://github.com/L-S-D/wpe-webos) project:
+[wpe-webos](https://github.com/hctlnet/wpe-webos) project:
 
     ares-install -d tv com.lsd.tvf.web_<version>_all.ipk
 
