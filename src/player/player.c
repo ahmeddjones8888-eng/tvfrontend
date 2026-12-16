@@ -77,7 +77,9 @@ typedef struct qitem {
     uint8_t data[];
 } qitem;
 
-typedef enum { ST_IDLE, ST_WAIT_KEY, ST_WAIT_AINFO, ST_FEEDING, ST_DONE } feed_state;
+/* ST_REJOIN: the streams changed within the subscription (new PMT), the
+ * pipeline goes on from the next keyframe of the new video */
+typedef enum { ST_IDLE, ST_WAIT_KEY, ST_WAIT_AINFO, ST_FEEDING, ST_REJOIN, ST_DONE } feed_state;
 
 /* User pointer for Load(): when zapping, the teardown of the old pipeline runs
  * in parallel with the start of the new one - events of the old one must not
@@ -196,6 +198,9 @@ struct player {
     qitem *qhead, *qtail;
     size_t qbytes;
     int64_t last_vpts_ns, last_apts_ns, last_fed_vpts_ns, last_fed_apts_ns;
+    int64_t max_fed_vpts_ns, last_vfeed_at; /* highest video PTS fed, and when video was last fed */
+    int64_t vmin_ns, amin_ns;               /* nothing fed before these (after a stream change) */
+    int rejoin, rejoin_aok;                 /* stream change: try to go on; new audio checked */
 
     /* timestamps of a session (ns since session start = app start or zap key) */
     int64_t s0, t_http, t_first_byte, t_pmt, t_key, t_load_call, t_load_ret, t_loadcompleted, t_playing,
@@ -440,6 +445,8 @@ static int feed(player *b, const uint8_t *data, size_t len, int64_t pts_ns, int 
                 b->v_fed++;
                 b->v_bytes += len;
                 b->last_fed_vpts_ns = pts_ns;
+                if (pts_ns > b->max_fed_vpts_ns) b->max_fed_vpts_ns = pts_ns;
+                b->last_vfeed_at = mt_now_ns();
                 if (b->v_fed <= 3)
                     mt_log("[player] video #%llu fed: %zu bytes pts=%.3fs", (unsigned long long) b->v_fed, len,
                            pts_ns / 1e9);
@@ -488,7 +495,7 @@ static void feed_video(player *b, const uint8_t *data, size_t len, int64_t pts90
     if (b->last_vpts_ns && (ns - b->last_vpts_ns > 5000 * NS_PER_MS || b->last_vpts_ns - ns > 5000 * NS_PER_MS))
         mt_log("[player] video PTS jump: %.3fs -> %.3fs", b->last_vpts_ns / 1e9, ns / 1e9);
     b->last_vpts_ns = ns;
-    if (ns < 0) { /* before the entry point (open GOP), not displayable */
+    if (ns < b->vmin_ns) { /* before the entry point (open GOP), not displayable */
         b->v_drop_prekey++;
         return;
     }
@@ -497,7 +504,8 @@ static void feed_video(player *b, const uint8_t *data, size_t len, int64_t pts90
 
 static void feed_audio_ns(player *b, const uint8_t *data, size_t len, int64_t ns) {
     ns += (int64_t) __atomic_load_n(&b->audio_offset_ms, __ATOMIC_RELAXED) * NS_PER_MS;
-    if (ns < b->ptd_ns) { /* audio before the first frame: discard, otherwise it runs ahead */
+    if (ns < b->ptd_ns || ns < b->amin_ns) { /* audio before the first frame: discard, otherwise it runs ahead;
+                                               * after a stream change: what overlaps the old sound */
         b->a_drop_early++;
         return;
     }
@@ -726,6 +734,8 @@ static int audio_rank(const player *b, const ts_es *e) {
     return r;
 }
 
+static void stream_change_restart(player *b);
+
 static void on_pmt(void *user, const ts_pmt *pmt) {
     player *b = user;
     if (!b->t_pmt) b->t_pmt = mt_now_ns();
@@ -747,12 +757,37 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
             ai = i;
         }
     }
+    int apid = (b->audio_enabled && ai >= 0 && best >= 0) ? pmt->es[ai].pid : -1;
+    if (b->rejoin) {
+        /* new streams within the subscription: with the same codecs the
+         * pipeline goes on from the next keyframe (rejoin_pes) */
+        b->rejoin = 0;
+        if (vi >= 0 && pmt->es[vi].codec == b->vcodec && (apid >= 0) == (b->apid >= 0) &&
+            (apid < 0 || pmt->es[ai].codec == b->acodec)) {
+            mt_log("[ts] stream change: video PID %d -> %d, audio PID %d -> %d - the decoder goes on from the next "
+                   "keyframe",
+                   b->vpid, pmt->es[vi].pid, b->apid, apid);
+            b->vpid = pmt->es[vi].pid;
+            b->apid = apid;
+            pthread_mutex_lock(&b->lock);
+            b->cur_pmt = *pmt;
+            b->have_pmt = 1;
+            b->cur_apid = b->apid;
+            pthread_mutex_unlock(&b->lock);
+            ts_select(&b->ts, b->vpid, b->apid);
+            q_clear(b);
+            b->rejoin_aok = 0;
+            b->state = ST_REJOIN;
+            return;
+        }
+        mt_log("[ts] stream change with other codecs - new pipeline");
+        stream_change_restart(b); /* then chosen as at a start */
+    }
     if (b->state != ST_WAIT_KEY && b->state != ST_IDLE) {
         /* PMT change during playback: only report it (prototype) */
         if (vi >= 0 && pmt->es[vi].pid != b->vpid) mt_log("[ts] PMT change: new video PID - not handled");
         return;
     }
-    int apid = (b->audio_enabled && ai >= 0 && best >= 0) ? pmt->es[ai].pid : -1;
     if (vi < 0 && apid < 0) {
         mt_log("[ts] neither a video nor an audio stream - aborting");
         b->state = ST_DONE;
@@ -855,6 +890,58 @@ static void radio_entry(player *b, const uint8_t *data, size_t len, int64_t pts)
     do_load(b);
 }
 
+/* after a stream change (ST_REJOIN): audio waits in the queue, video until a
+ * keyframe. The keyframe is put where the pipeline's timeline stands now:
+ * behind the highest video PTS fed, plus the time without video since then -
+ * so the decoder keeps its lead and only holds the last picture through the gap.
+ * The new streams' time base is tvh's own after the restart, so audio and
+ * video keep their relation with the one new base. */
+static void rejoin_pes(player *b, int video, const uint8_t *data, size_t len, int64_t pts, int rai) {
+    if (!video) {
+        if (!b->rejoin_aok) {
+            es_audio_info ai;
+            if (es_audio_info_parse(b->acodec, data, len, &ai) == 0) {
+                if (ai.sample_rate != b->ainfo.sample_rate) {
+                    mt_log("[player] stream change: audio %d Hz instead of %d Hz - new pipeline", ai.sample_rate,
+                           b->ainfo.sample_rate);
+                    ts_pmt pm = b->cur_pmt;
+                    stream_change_restart(b);
+                    on_pmt(b, &pm);
+                    return;
+                }
+                b->rejoin_aok = 1;
+            }
+        }
+        q_push(b, 0, data, len, pts);
+        return;
+    }
+    int k = es_keyframe(b->vcodec, data, len);
+    int usable = (b->keymode == 0 && k >= 1) || (b->keymode == 1 && k == 2) || (b->keymode == 2 && (k || rai));
+    if (!usable || pts == TS_NO_PTS) {
+        b->v_drop_prekey++;
+        return;
+    }
+    int64_t now = mt_now_ns();
+    int64_t gap = b->last_vfeed_at ? now - b->last_vfeed_at : 0;
+    int64_t at = b->max_fed_vpts_ns + gap;
+    b->base90 = (pts - at * 9 / 100000) & PTS_MASK;
+    b->vmin_ns = at; /* the leading pictures of an open GOP reference the old stream */
+    b->amin_ns = b->a_fed ? b->last_fed_apts_ns + 20 * NS_PER_MS : 0;
+    b->last_vpts_ns = 0; /* no "PTS jump" message for the new base */
+    mt_log("[player] stream change: keyframe (%s, %zu bytes) %.0f ms after the last video, placed at %.3f s "
+           "(last video fed %.3f s, last audio %.3f s), %llu video PES dropped before it",
+           k == 2 ? "IDR/IRAP" : (k == 1 ? "I-frame" : "RAI only"), len, gap / 1e6, at / 1e9,
+           b->max_fed_vpts_ns / 1e9, b->last_fed_apts_ns / 1e9, (unsigned long long) b->v_drop_prekey);
+    b->state = ST_FEEDING;
+    uint64_t a0 = b->a_fed, ad0 = b->a_drop_early;
+    for (qitem *it = b->qhead; it && !b->stop; it = it->next)
+        if (b->apid >= 0) feed_audio(b, it->data, it->len, it->pts90);
+    q_clear(b);
+    feed_video(b, data, len, pts);
+    mt_log("[player] stream change: %llu queued audio frames fed, %llu dropped (overlap)",
+           (unsigned long long) (b->a_fed - a0), (unsigned long long) (b->a_drop_early - ad0));
+}
+
 static void on_pes(void *user, int pid, const uint8_t *data, size_t len, int64_t pts, int64_t dts, int rai,
                    int cc_err) {
     (void) dts;
@@ -879,6 +966,11 @@ static void on_pes(void *user, int pid, const uint8_t *data, size_t len, int64_t
     if (b->state == ST_FEEDING) {
         if (video) feed_video(b, data, len, pts);
         else feed_audio(b, data, len, pts);
+        return;
+    }
+
+    if (b->state == ST_REJOIN) {
+        if (video || pid == b->apid) rejoin_pes(b, video, data, len, pts, rai);
         return;
     }
 
@@ -1158,7 +1250,7 @@ static void unload_api(player *b, smp_api *api, cbctx *ctx, int loaded);
 
 /* Timeshift skip (HTSP): new pipeline, the connection stays. Tracks,
  * codecs and audio info remain valid; from the next keyframe on like a start */
-static void decode_restart(player *b) {
+static void decode_restart(player *b, const char *why) {
     int64_t t = mt_now_ns();
     pthread_mutex_lock(&b->lock);
     smp_api *old = b->api;
@@ -1170,6 +1262,10 @@ static void decode_restart(player *b) {
     __atomic_add_fetch(&b->gen, 1, __ATOMIC_RELEASE); /* discard events of the old pipeline */
     b->frames = 0;
     b->last_frame_pts = b->last_frame_at = 0;
+    /* right away, not only at the end: the picture watchdog (player_status_get)
+     * would otherwise count from the start of the session while the old
+     * pipeline is unloaded */
+    b->t_first_byte = b->resumed_at = t;
     pthread_mutex_unlock(&b->lock);
     api_drain(b); /* the main thread (pause, window) may be using it right now */
     unload_api(b, old, old_ctx, old_loaded);
@@ -1186,6 +1282,8 @@ static void decode_restart(player *b) {
     b->base90 = 0;
     b->ptd_ns = 0;
     b->last_vpts_ns = b->last_apts_ns = b->last_fed_vpts_ns = b->last_fed_apts_ns = 0;
+    b->max_fed_vpts_ns = b->last_vfeed_at = b->vmin_ns = b->amin_ns = 0;
+    b->rejoin = b->rejoin_aok = 0;
     b->v_fed = b->a_fed = b->v_drop_prekey = b->a_drop_early = b->a_bad_frames = 0;
     b->s0 = t; /* time the restart like a zap */
     b->t_key = b->t_load_call = b->t_load_ret = b->t_loadcompleted = b->t_playing = b->t_first_frame = 0;
@@ -1196,10 +1294,44 @@ static void decode_restart(player *b) {
     b->api = api;
     pthread_cond_broadcast(&b->cond);
     pthread_mutex_unlock(&b->lock);
-    mt_log("[player] decoder restarted after %.1f ms (timeshift jump)", (mt_now_ns() - t) / 1e6);
+    mt_log("[player] decoder restarted after %.1f ms (%s)", (mt_now_ns() - t) / 1e6, why);
+}
+
+/* tvh restarted the service within the running subscription ("Source
+ * reconfigured": a new PMT with other PIDs, e.g. a regional programme
+ * taking over): the next subscriptionStart brings new stream indices,
+ * perhaps other codecs. When the running pipeline cannot go on with them
+ * (ST_REJOIN): a new one as for a timeshift jump, and the tracks are chosen
+ * again from the new start (on_pmt); a choice of the user stays when its
+ * stream stays (same PID, same index). */
+static void stream_change_restart(player *b) {
+    decode_restart(b, "source reconfigured");
+    b->state = ST_IDLE;
+    b->vpid = b->apid = -1;
+    b->radio = 0;
+    b->radio_held = 0;
+    b->side_bits = 0;
+    b->vcodec = b->acodec = ES_NONE;
+    b->pcm_mode = 0;
+    b->have_ainfo = 0;
+    memset(&b->ainfo, 0, sizeof(b->ainfo));
+    b->t_pmt = 0;
+    b->rebuf = 0;
+    b->rebuf_low_since = b->rebuf_at = b->rebuf_done_at = 0;
+}
+
+/* subscriptionStop for a restart of the service (not an end) */
+static int htsp_reconfigured(const unsigned char *body, size_t len) {
+    cJSON *j = hmsg_parse(body, len);
+    if (!j) return 0;
+    int r = !strcmp(cjs(j, "status"), "Source reconfigured") ||
+            !strcmp(cjs(j, "subscriptionError"), "Source reconfigured");
+    cJSON_Delete(j);
+    return r;
 }
 
 #define HTSP_STALL_S 10 /* running HTSP subscription without a message for this long: ended (reconnect) */
+#define HTSP_RECONF_S 10 /* "Source reconfigured" without a new start for this long: ended (reconnect) */
 
 static void htsp_feeder(player *b) {
     /* htsp://host:port/<channelId>[?profile=...][&variant=...] or htsp://host:port/s/<service
@@ -1249,13 +1381,27 @@ static void htsp_feeder(player *b) {
     ts_init(&b->ts, on_pmt, on_pes, b); /* only for ts_select/counters */
     b->state = ST_IDLE;
     int started = 0;
+    int reconf = 0; /* "Source reconfigured": waiting for the new start */
+    int64_t reconf_at = 0;
     uint64_t pkts = 0;
     while (!b->stop) {
         size_t len = 0;
         int gone = 0;
-        /* no time limit until the start (cancel: htsp_sub_cancel) */
-        unsigned char *body = htsp_sub_read(hs, &len, started ? HTSP_STALL_S * 1000 : -1, &gone);
+        /* no time limit until the start (cancel: htsp_sub_cancel); after a
+         * reconfiguration HTSP_RECONF_S for the new start (tvh keeps sending
+         * status messages meanwhile, the stall limit would not end it) */
+        int wait_ms = started ? HTSP_STALL_S * 1000 : -1;
+        if (reconf && !b->paused) {
+            int64_t left = HTSP_RECONF_S * 1000LL - (mt_now_ns() - reconf_at) / NS_PER_MS;
+            if (left <= 0) {
+                mt_log("[htsp] no new start %d s after the reconfiguration - subscription ended", HTSP_RECONF_S);
+                break;
+            }
+            if (left < wait_ms) wait_ms = (int) left;
+        }
+        unsigned char *body = htsp_sub_read(hs, &len, wait_ms, &gone);
         if (!body && !gone && !b->stop && started && b->paused) continue; /* paused (timeshift): tvh sends nothing */
+        if (!body && !gone && !b->stop && reconf) continue;                /* the limit above ends it */
         if (!body) {
             if (!b->stop && !gone) mt_log("[htsp] no message from tvh for %d s - subscription ended", HTSP_STALL_S);
             else if (!b->stop) mt_log("[htsp] connection ended after %.1f ms", sms(b, mt_now_ns()));
@@ -1295,16 +1441,34 @@ static void htsp_feeder(player *b) {
             else if (pl && stream >= 0 && stream < 64 && (b->layout_bits >> stream & 1))
                 other_track_layout(b, stream, pl, pll);
         } else if (!strcmp(method, "subscriptionStart")) {
+            if (reconf) {
+                /* the old picture stood until here; now the new streams: a
+                 * running pipeline goes on (on_pmt checks the codecs),
+                 * otherwise a new one */
+                reconf = 0;
+                mt_log("[htsp] new start %.0f ms after the reconfiguration", (mt_now_ns() - reconf_at) / 1e6);
+                if (b->state == ST_FEEDING && b->loaded && !b->radio && !b->pcm_mode) b->rejoin = 1;
+                else stream_change_restart(b);
+            }
             b->t_http = mt_now_ns();
             b->http_status = 200;
             started = 1;
             b->htsp_running = 1; /* running subscription: silent this long = stalled (HTSP_STALL_S) */
             htsp_start_msg(b, chid, body, len);
         } else if (!strcmp(method, "subscriptionStop")) {
-            htsp_status_msg(b, chid, method, body, len);
-            if (!started) b->http_status = 503;
-            free(body);
-            break;
+            if (started && htsp_reconfigured(body, len)) {
+                /* tvh restarts the service (new PMT); the subscription stays
+                 * and a subscriptionStart with the new streams follows */
+                mt_log("[htsp] subscriptionStop after %.1f ms: source reconfigured - waiting for the new start",
+                       sms(b, mt_now_ns()));
+                reconf = 1;
+                reconf_at = mt_now_ns();
+            } else {
+                htsp_status_msg(b, chid, method, body, len);
+                if (!started) b->http_status = 503;
+                free(body);
+                break;
+            }
         } else if (!strcmp(method, "timeshiftStatus")) {
             cJSON *j = hmsg_parse(body, len);
             if (!b->ts_have)
@@ -1325,7 +1489,7 @@ static void htsp_feeder(player *b) {
             mt_log("[htsp] subscriptionSkip%s%s, time %.1f s", cjn(j, "error", 0) ? " ERROR" : "",
                    cjn(j, "absolute", 0) ? " absolute" : "", cjn(j, "time", 0) / 90000.0);
             cJSON_Delete(j);
-            decode_restart(b);
+            decode_restart(b, "timeshift jump");
             if (b->side.skip) b->side.skip(b->side.user);
         } else if (method[0]) {
             htsp_status_msg(b, chid, method, body, len);
@@ -1646,6 +1810,8 @@ static void reset_session(player *b) {
     b->base90 = 0;
     b->ptd_ns = 0;
     b->last_vpts_ns = b->last_apts_ns = b->last_fed_vpts_ns = b->last_fed_apts_ns = 0;
+    b->max_fed_vpts_ns = b->last_vfeed_at = b->vmin_ns = b->amin_ns = 0;
+    b->rejoin = b->rejoin_aok = 0;
     b->t_http = b->t_first_byte = b->t_pmt = b->t_key = b->t_load_call = b->t_load_ret = 0;
     b->t_loadcompleted = b->t_playing = b->t_first_frame = 0;
     b->bytes_in = b->v_fed = b->a_fed = b->v_bytes = b->a_bytes = b->full_retries = 0;
