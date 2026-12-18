@@ -380,9 +380,9 @@ static int build_load_payload(player *b, char *out, size_t cap, int with_audio) 
     sb(&s, ",\"format\":\"RAW\",\"provider\":\"%s\"", b->app_id);
     if (aname && b->acodec == ES_EAC3)
         sb(&s, ",\"ac3PlusInfo\":{\"channels\":%d,\"frequency\":%g}", b->ainfo.channels, freq);
-    if (aname && b->acodec == ES_AC4) /* the frames as the TS has them, with the sync word */
-        sb(&s, ",\"ac4Info\":{\"format\":\"SYNC\",\"channels\":%d,\"sampleRate\":%d}",
-           b->ainfo.channels ? b->ainfo.channels : 2, b->ainfo.sample_rate);
+    if (aname && b->acodec == ES_AC4) /* the keys Kodi's webOS pipeline sends */
+        sb(&s, ",\"ac4Info\":{\"channels\":%d,\"frequency\":%g}", b->ainfo.channels ? b->ainfo.channels : 2,
+           freq);
     if (aname && b->pcm_mode)
         sb(&s, ",\"pcmInfo\":{\"format\":\"S16LE\",\"channelMode\":\"stereo\",\"layout\":\"interleaved\","
                "\"sampleRate\":%g,\"bitsPerSample\":16}", freq);
