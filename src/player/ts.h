@@ -49,6 +49,8 @@ typedef struct {
     int ttx_page;      /* teletext subtitles: page hex (0x777), 0 = unknown */
     int ttx_initial;   /* teletext: the channel's initial page hex (0x100), 0 = unknown */
     int channels;      /* audio: channel count, 0 = unknown */
+    int have_layout;   /* audio: lfe and top are read from a frame of the stream (channels too) */
+    int lfe, top;      /* audio: of the channels, the LFE ones and the ones at the top */
     int composition;   /* DVB subtitles: page (composition_id) */
 } ts_es;
 
@@ -167,6 +169,8 @@ typedef struct {
     int channels;
     int aac_object_type; /* AAC: 2 = LC, 5 = SBR ... */
     int layer;           /* MPA: 1..3 */
+    int lfe;             /* of the channels, the LFE ones; -1 = the header does not tell the layout */
+    int top;             /* of the channels, the ones at the top (AC-4) */
 } es_audio_info;
 
 /* Reads the first frame header. 0 on success. */

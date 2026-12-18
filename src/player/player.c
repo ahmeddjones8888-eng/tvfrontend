@@ -187,6 +187,8 @@ struct player {
     void *pmt_request_user;
     es_audio_info ainfo;
     int have_ainfo;
+    uint64_t layout_bits; /* HTSP: audio streams (index < 64) whose layout is still to be read */
+    char immersive[16];   /* under lock: AUDIO_INFO "immersive" of the decoder ("ATMOS", "none"), "" = not told */
     int64_t base90, ptd_ns;
     int pcm_mode;        /* the TV gets PCM: MP2 via minimp3, FLAC via flac_pcm */
     mpa_pcm *mpa;
@@ -776,8 +778,38 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
     b->have_pmt = 1;
     b->cur_apid = b->apid;
     pthread_mutex_unlock(&b->lock);
+    b->layout_bits = 0;
+    for (int i = 0; i < pmt->n; i++)
+        if (es_is_audio(pmt->es[i].codec) && pmt->es[i].pid >= 0 && pmt->es[i].pid < 64)
+            b->layout_bits |= 1ULL << pmt->es[i].pid;
     ts_select(&b->ts, b->vpid, b->apid);
     b->state = ST_WAIT_KEY;
+}
+
+/* The layout of an audio track as a frame of it tells it, for the track list (menu, banner) */
+static void track_layout(player *b, int pid, const es_audio_info *in) {
+    if (in->lfe < 0 || in->channels <= 0) return;
+    pthread_mutex_lock(&b->lock);
+    for (int i = 0; b->have_pmt && i < b->cur_pmt.n; i++) {
+        ts_es *e = &b->cur_pmt.es[i];
+        if (e->pid != pid || !es_is_audio(e->codec)) continue;
+        e->channels = in->channels;
+        e->lfe = in->lfe;
+        e->top = in->top;
+        e->have_layout = 1;
+    }
+    pthread_mutex_unlock(&b->lock);
+}
+
+/* HTSP hands over the packets of every stream: the first one of an audio track that does not
+ * play tells its layout (tvh says only how many channels) */
+static void other_track_layout(player *b, int stream, const uint8_t *data, size_t len) {
+    b->layout_bits &= ~(1ULL << stream);
+    es_codec c = ES_NONE;
+    for (int i = 0; i < b->cur_pmt.n; i++) /* only this thread changes cur_pmt */
+        if (b->cur_pmt.es[i].pid == stream) c = b->cur_pmt.es[i].codec;
+    es_audio_info in;
+    if (es_is_audio(c) && es_audio_info_parse(c, data, len, &in) == 0) track_layout(b, stream, &in);
 }
 
 /* radio: the first audio PES with a PTS and a header is the entry point (as
@@ -840,6 +872,7 @@ static void on_pes(void *user, int pid, const uint8_t *data, size_t len, int64_t
             b->have_ainfo = 1;
             mt_log("[ts] audio: %s %d Hz, %d channels%s", es_codec_name(b->acodec), b->ainfo.sample_rate,
                    b->ainfo.channels, b->acodec == ES_MPA ? (b->ainfo.layer == 2 ? ", Layer II" : ", Layer I/III") : "");
+            track_layout(b, pid, &b->ainfo);
         }
     }
 
@@ -1229,6 +1262,8 @@ static void htsp_feeder(player *b) {
                        dts >= 0 ? (dts & PTS_MASK) : TS_NO_PTS, ftype == 'I', 0);
             else if (pl && stream >= 0 && stream < 64 && (b->side_bits >> stream & 1))
                 b->side.data(b->side.user, stream, pl, pll, pts >= 0 ? (pts & PTS_MASK) : -1);
+            else if (pl && stream >= 0 && stream < 64 && (b->layout_bits >> stream & 1))
+                other_track_layout(b, stream, pl, pll);
         } else if (!strcmp(method, "subscriptionStart")) {
             b->t_http = mt_now_ns();
             b->http_status = 200;
@@ -1574,6 +1609,10 @@ static void reset_session(player *b) {
     b->vcodec = b->acodec = ES_NONE;
     b->have_ainfo = 0;
     memset(&b->ainfo, 0, sizeof(b->ainfo));
+    b->layout_bits = 0;
+    pthread_mutex_lock(&b->lock);
+    b->immersive[0] = 0;
+    pthread_mutex_unlock(&b->lock);
     b->base90 = 0;
     b->ptd_ns = 0;
     b->last_vpts_ns = b->last_apts_ns = b->last_fed_vpts_ns = b->last_fed_apts_ns = 0;
@@ -1777,6 +1816,21 @@ static void event_cb(int type, int64_t num, const char *str, void *user) {
                 api_put(b, api);
             }
         }
+        return;
+    }
+    case SMP_EV_STR_AUDIO_INFO: {
+        /* {"track":0,"immersive":"ATMOS"}: the decoder found Dolby Atmos in what plays ("none": not) */
+        const char *im = str ? strstr(str, "\"immersive\"") : NULL;
+        const char *v = im ? strchr(im + 11, '"') : NULL;
+        if (v) {
+            pthread_mutex_lock(&b->lock);
+            size_t l = strcspn(v + 1, "\"");
+            if (l >= sizeof(b->immersive)) l = sizeof(b->immersive) - 1;
+            memcpy(b->immersive, v + 1, l);
+            b->immersive[l] = 0;
+            pthread_mutex_unlock(&b->lock);
+        }
+        mt_log("[player] event %s (0x%02x) num=%lld %.300s", ev_name(type), type, (long long) num, str ? str : "");
         return;
     }
     case SMP_EV_INT_ERROR:
@@ -2292,6 +2346,10 @@ int player_audio_tracks(player *b, player_track *out, int max, int *current) {
         t->type = e->audio_type;
         t->receiver_mix = e->receiver_mix;
         snprintf(t->codec, sizeof(t->codec), "%s", codec_key(e->codec));
+        t->channels = e->channels;
+        t->lfe = e->have_layout ? e->lfe : -1;
+        t->top = e->have_layout ? e->top : 0;
+        t->atmos = e->pid == b->cur_apid && !strcmp(b->immersive, "ATMOS");
         if (current && e->pid == b->cur_apid) *current = n;
         n++;
     }

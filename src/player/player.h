@@ -47,6 +47,10 @@ typedef struct {
     int type;      /* audio_type: 0 normal, 2 hearing impaired (clear speech), 3 audio description */
     int receiver_mix; /* supplementary audio to mix: on its own only the narrator's voice (tvh HTSP) */
     char codec[8]; /* "ac3", "eac3", "mp2", "aac", "latm", "dts" (names as in tvh) */
+    /* the layout, once a frame of the track was read (HTSP: every track, a TS: the one that
+     * plays): all channels, of them the LFE ones and the ones at the top; lfe -1 = not known */
+    int channels, lfe, top;
+    int atmos; /* the TV's decoder reports Dolby Atmos for the track (the one that plays) */
 } player_track;
 
 #define PLAYER_MAX_TRACKS 16

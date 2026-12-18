@@ -56,7 +56,9 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Programme guide** as a time grid or now/next list, with programme details.
 - **Timeshift**: pause, jump ±30 s, back to live (uses tvheadend's timeshift).
 - **Recordings**: schedule from the guide (also series), browse, resume where you stopped.
-- **Teletext**, teletext and DVB **subtitles**, audio track selection (remembered per channel).
+- **Teletext**, teletext and DVB **subtitles**, audio track selection (remembered per channel);
+  the tracks are listed with codec and layout (`DD+ 5.1`, `AC-4 5.1.4`), and Dolby **AC-4** tracks
+  (Dolby Atmos on La 1 UHD, Rai 4K) can be chosen on TVs that decode AC-4.
 - **HbbTV** (red button) in a built-in browser, as on a regular HbbTV TV.
 - **Magic Remote**: pointer and scroll wheel, long-press actions.
 - **Phone as remote**: works with the remote app Kore on iOS and Android – TVF shows up

@@ -637,8 +637,9 @@ static unsigned ac4_group_index(bitrd *b) {
 }
 
 /* The table of contents of an AC-4 frame (ETSI TS 103 190-2, 6.2.1 ac4_toc), as far as the sampling
- * rate and the channels of the first substream group. channels stays 0 where the layout is not
- * said this way: objects (A-JOC), the older bitstream versions, a presentation of other data. */
+ * rate and the channels of the first substream group. channels stays 0 (and lfe -1) where the
+ * layout is not said this way: objects (A-JOC), the older bitstream versions, a presentation of
+ * other data. */
 static void ac4_toc(const uint8_t *p, size_t n, es_audio_info *o) {
     bitrd b = {p, n, 0};
     unsigned version = br_bits(&b, 2);
@@ -710,23 +711,27 @@ static void ac4_toc(const uint8_t *p, size_t n, es_audio_info *o) {
     /* channel_mode, a prefix code */
     static const struct {
         unsigned code;
-        int len, channels;
-    } modes[] = {{0x0, 1, 1},   {0x2, 2, 2},   {0xc, 4, 3},   {0xd, 4, 5},   {0xe, 4, 6},   {0x78, 7, 7},
-                 {0x79, 7, 8},  {0x7a, 7, 7},  {0x7b, 7, 8},  {0x7c, 7, 7},  {0x7d, 7, 8},  {0xfc, 8, 11},
-                 {0xfd, 8, 12}, {0x1fc, 9, 13}, {0x1fd, 9, 14}, {0x1fe, 9, 24}};
+        int len, channels, lfe, top;
+    } modes[] = {{0x0, 1, 1, 0, 0},   {0x2, 2, 2, 0, 0},   {0xc, 4, 3, 0, 0},    {0xd, 4, 5, 0, 0},
+                 {0xe, 4, 6, 1, 0},   {0x78, 7, 7, 0, 0},  {0x79, 7, 8, 1, 0},   {0x7a, 7, 7, 0, 0},
+                 {0x7b, 7, 8, 1, 0},  {0x7c, 7, 7, 0, 2},  {0x7d, 7, 8, 1, 2},   {0xfc, 8, 11, 0, 4},
+                 {0xfd, 8, 12, 1, 4}, {0x1fc, 9, 13, 0, 4}, {0x1fd, 9, 14, 1, 4}, {0x1fe, 9, 24, 2, 0}};
     unsigned code = 0;
     for (int len = 1; len <= 9; len++) {
         code = code << 1 | (unsigned) br_bit(&b);
         for (size_t k = 0; k < sizeof(modes) / sizeof(modes[0]); k++) {
             if (modes[k].len != len || modes[k].code != code) continue;
             o->channels = modes[k].channels;
+            o->lfe = modes[k].lfe;
+            o->top = modes[k].top;
             if (len >= 8 && modes[k].channels < 24) {
                 /* 7.x.4 and 9.x.4 say which of their channels are there: the two back
                  * channels, the centre, and none, two or four at the top */
                 static const int top[4] = {0, 2, 2, 4};
                 if (!br_bit(&b)) o->channels -= 2;
                 if (!br_bit(&b)) o->channels -= 1;
-                o->channels -= 4 - top[br_bits(&b, 2)];
+                o->top = top[br_bits(&b, 2)];
+                o->channels -= 4 - o->top;
             }
             return;
         }
@@ -735,6 +740,7 @@ static void ac4_toc(const uint8_t *p, size_t n, es_audio_info *o) {
 
 int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o) {
     memset(o, 0, sizeof(*o));
+    o->lfe = -1;
     if (c == ES_AC4) {
         /* sync word 0xAC40, or 0xAC41 with a CRC after the frame; frame size in 16 bits or, after
          * 0xFFFF, in 24 */
@@ -756,6 +762,8 @@ int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o
                 o->aac_object_type = (p[i + 2] >> 6) + 1;
                 o->sample_rate = aac_sr[(p[i + 2] >> 2) & 0x0f];
                 o->channels = ((p[i + 2] & 1) << 2) | (p[i + 3] >> 6);
+                /* channel configurations 1..6: one to five channels, 6 = 5.1 */
+                if (o->channels >= 1 && o->channels <= 6) o->lfe = o->channels == 6;
                 return o->sample_rate ? 0 : -1;
             }
         }
@@ -778,6 +786,7 @@ int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o
                 int lfe = br_bit(&b);
                 o->sample_rate = sr[fscod];
                 o->channels = chans[acmod] + lfe;
+                o->lfe = lfe;
                 return 0;
             }
             /* E-AC-3 */
@@ -792,6 +801,7 @@ int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o
             }
             int acmod = (p[i + 4] >> 1) & 7;
             o->channels = chans[acmod] + (p[i + 4] & 1);
+            o->lfe = p[i + 4] & 1;
             return 0;
         }
         return -1;
@@ -809,6 +819,7 @@ int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o
             if (ver == 0) sr /= 4;
             o->sample_rate = sr;
             o->channels = ((p[i + 3] >> 6) == 3) ? 1 : 2;
+            o->lfe = 0;
             o->layer = 4 - layer;
             return 0;
         }

@@ -49,6 +49,11 @@ installation and usage are in the [README](../README.md).
   every TV decodes it - only from the audio menu, and then remembered for the channel like
   any track. On the OLED G4 the decoder reports Dolby Atmos for the AC-4 tracks of La 1 UHD
   and Rai 4K (5.1.4) and hands it on over eARC
+* The audio menu and the banner name a track's codec in short with its layout: `DD 5.1`
+  (Dolby Digital), `DD+ 2.0` (Dolby Digital Plus), `AC-4 5.1.4`, `AAC 2.0`. The layout is read
+  from a frame of the track (`es_audio_info_parse`): over HTSP for every track (tvh sends the
+  packets of all of them), in a file for the one that plays. `Atmos` is added when the TV's
+  decoder reports it for the playing track (event `AUDIO_INFO`, `"immersive":"ATMOS"`)
 * FLAC (HTSP only) is decoded by TVF (src/player/flac_pcm.c) into the TV's PCM channel:
   the AAC of DAB+ (frames of 960 samples) decodes neither on the TV nor right in every
   player, and tvh passes it on without loss as FLAC with a transcode profile whose source

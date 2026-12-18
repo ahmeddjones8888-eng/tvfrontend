@@ -250,11 +250,14 @@ static const char *lang_name(const char *l) {
  * supplementary track for mixing (receiver mix) is on its own only the narrator's voice. */
 static void track_label(const player_track *all, int count, int i, char *out, size_t n) {
     const player_track *t = &all[i];
+    /* the codec in short (DD = Dolby Digital, DD+ = Dolby Digital Plus), with the layout where
+     * a frame of the track told it: "DD+ 5.1", "AC-4 5.1.4" (five channels, one LFE, four at
+     * the top), and "Atmos" when the TV's decoder reports it for the track that plays */
     static const struct {
         const char *code, *name;
-    } c[] = {{"ac3", "Dolby Digital"}, {"eac3", "Dolby Digital Plus"}, {"mp2", "Stereo"},
-             {"aac", "AAC"},           {"latm", "AAC"},                {"dts", "DTS"},
-             {"flac", "FLAC"},         {"ac4", "Dolby AC-4"}};
+        int layout;
+    } c[] = {{"ac3", "DD", 1},  {"eac3", "DD+", 1}, {"mp2", "Stereo", 0}, {"aac", "AAC", 1},
+             {"latm", "AAC", 1}, {"dts", "DTS", 0},  {"flac", "FLAC", 0},  {"ac4", "AC-4", 1}};
     char name[64];
     (void) count;
     const char *lang = t->lang;
@@ -268,10 +271,18 @@ static void track_label(const player_track *all, int count, int i, char *out, si
         size_t l = strlen(name);
         snprintf(name + l, sizeof(name) - l, "%s", _(" (voice only)"));
     }
-    const char *cn = NULL;
-    for (size_t k = 0; k < sizeof(c) / sizeof(c[0]); k++)
-        if (!strcmp(c[k].code, t->codec)) cn = c[k].name;
-    if (cn) snprintf(out, n, "%s (%s)", name, cn);
+    char cn[48] = "";
+    for (size_t k = 0; k < sizeof(c) / sizeof(c[0]); k++) {
+        if (strcmp(c[k].code, t->codec)) continue;
+        size_t l = (size_t) snprintf(cn, sizeof(cn), "%s", c[k].name);
+        int main_ch = t->channels - t->lfe - t->top;
+        if (c[k].layout && t->lfe >= 0 && main_ch > 0) {
+            l += (size_t) snprintf(cn + l, sizeof(cn) - l, " %d.%d", main_ch, t->lfe);
+            if (t->top > 0) l += (size_t) snprintf(cn + l, sizeof(cn) - l, ".%d", t->top);
+        }
+        if (t->atmos) snprintf(cn + l, sizeof(cn) - l, " Atmos");
+    }
+    if (cn[0]) snprintf(out, n, "%s (%s)", name, cn);
     else snprintf(out, n, "%s", name);
 }
 
