@@ -254,7 +254,7 @@ static void track_label(const player_track *all, int count, int i, char *out, si
         const char *code, *name;
     } c[] = {{"ac3", "Dolby Digital"}, {"eac3", "Dolby Digital Plus"}, {"mp2", "Stereo"},
              {"aac", "AAC"},           {"latm", "AAC"},                {"dts", "DTS"},
-             {"flac", "FLAC"}};
+             {"flac", "FLAC"},         {"ac4", "Dolby AC-4"}};
     char name[64];
     (void) count;
     const char *lang = t->lang;

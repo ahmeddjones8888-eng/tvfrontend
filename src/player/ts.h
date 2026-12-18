@@ -23,6 +23,7 @@ typedef enum {
     ES_AC3,
     ES_EAC3,
     ES_DTS,
+    ES_AC4,      /* Dolby AC-4 (ETSI TS 103 190), as sync frames */
     ES_FLAC,     /* HTSP only: tvh transcodes to it (DAB+ without loss) */
     ES_TELETEXT, /* EBU teletext (descriptor 0x56) */
     ES_DVBSUB,   /* DVB subtitles (descriptor 0x59) */

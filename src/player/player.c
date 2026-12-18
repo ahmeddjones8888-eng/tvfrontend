@@ -346,6 +346,7 @@ static const char *audio_name(const player *b, es_codec c) {
     case ES_MPA: return b->pcm_mode ? "PCM" : b->mpa_name;
     case ES_FLAC: return "PCM";
     case ES_DTS: return "DTS";
+    case ES_AC4: return "AC4";
     default: return NULL;
     }
 }
@@ -377,6 +378,9 @@ static int build_load_payload(player *b, char *out, size_t cap, int with_audio) 
     sb(&s, ",\"format\":\"RAW\",\"provider\":\"%s\"", b->app_id);
     if (aname && b->acodec == ES_EAC3)
         sb(&s, ",\"ac3PlusInfo\":{\"channels\":%d,\"frequency\":%g}", b->ainfo.channels, freq);
+    if (aname && b->acodec == ES_AC4) /* the frames as the TS has them, with the sync word */
+        sb(&s, ",\"ac4Info\":{\"format\":\"SYNC\",\"channels\":%d,\"sampleRate\":%d}",
+           b->ainfo.channels ? b->ainfo.channels : 2, b->ainfo.sample_rate);
     if (aname && b->pcm_mode)
         sb(&s, ",\"pcmInfo\":{\"format\":\"S16LE\",\"channelMode\":\"stereo\",\"layout\":\"interleaved\","
                "\"sampleRate\":%g,\"bitsPerSample\":16}", freq);
@@ -670,6 +674,7 @@ static const char *codec_key(es_codec c) {
     case ES_AAC_ADTS: return "aac";
     case ES_AAC_LATM: return "latm";
     case ES_DTS: return "dts";
+    case ES_AC4: return "ac4";
     case ES_FLAC: return "flac";
     default: return "";
     }
@@ -689,6 +694,8 @@ static int audio_rank(const player *b, const ts_es *e) {
     switch (e->codec) {
     case ES_AC3:
     case ES_EAC3: r = 40; break;
+    /* AC-4 only when it is chosen (track or channel preference): not every TV decodes it */
+    case ES_AC4: r = 5; break;
     /* FLAC is DAB+ decoded once by tvheadend: a service that also has the AAC-LC
      * of a second encoding (libdvbdab aac=lc+latm through a radio profile) plays
      * the FLAC */
@@ -940,6 +947,7 @@ static es_codec htsp_codec(const char *t) {
         es_codec c;
     } m[] = {{"H264", ES_H264},       {"HEVC", ES_HEVC},         {"MPEG2VIDEO", ES_MPEG2V},
              {"MPEG2AUDIO", ES_MPA},  {"AC3", ES_AC3},           {"EAC3", ES_EAC3},
+             {"AC-4", ES_AC4},
              {"AAC", ES_AAC_ADTS},    {"TELETEXT", ES_TELETEXT}, {"DVBSUB", ES_DVBSUB},
              {"TEXTSUB", ES_TEXTSUB}, {"FLAC", ES_FLAC}};
     for (size_t i = 0; i < sizeof(m) / sizeof(m[0]); i++)

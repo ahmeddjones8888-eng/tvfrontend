@@ -180,12 +180,14 @@ static es_codec codec_from(int st, const uint8_t *desc, size_t dl, char lang[4],
             if (tag == 0x6a) c = ES_AC3;
             else if (tag == 0x7a) c = ES_EAC3;
             else if (tag == 0x7b) c = ES_DTS;
+            else if (tag == 0x7f && len >= 1 && v[0] == 0x15) c = ES_AC4; /* extension: AC-4 descriptor */
             else if (tag == 0x7c && c == ES_OTHER) c = ES_AAC_ADTS;
             else if (tag == 0x56 && c == ES_OTHER) c = ES_TELETEXT;
             else if (tag == 0x59 && c == ES_OTHER) c = ES_DVBSUB;
             else if (tag == 0x05 && len >= 4) {
                 if (!memcmp(v, "AC-3", 4)) c = ES_AC3;
                 else if (!memcmp(v, "EAC3", 4)) c = ES_EAC3;
+                else if (!memcmp(v, "AC-4", 4)) c = ES_AC4;
                 else if (!memcmp(v, "HEVC", 4)) c = ES_HEVC;
             }
         }
@@ -526,6 +528,7 @@ const char *es_codec_name(es_codec c) {
     case ES_AC3: return "AC-3";
     case ES_EAC3: return "E-AC-3";
     case ES_DTS: return "DTS";
+    case ES_AC4: return "AC-4";
     case ES_FLAC: return "FLAC";
     case ES_TELETEXT: return "Teletext";
     case ES_DVBSUB: return "DVB subtitles";
@@ -539,7 +542,7 @@ int es_is_video(es_codec c) { return c == ES_H264 || c == ES_HEVC || c == ES_MPE
 
 int es_is_audio(es_codec c) {
     return c == ES_MPA || c == ES_AAC_ADTS || c == ES_AAC_LATM || c == ES_AC3 || c == ES_EAC3 || c == ES_DTS ||
-           c == ES_FLAC;
+           c == ES_AC4 || c == ES_FLAC;
 }
 
 typedef struct {
@@ -602,8 +605,147 @@ int es_keyframe(es_codec c, const uint8_t *p, size_t n) {
     return 0;
 }
 
+static unsigned br_bits(bitrd *b, int n) {
+    unsigned v = 0;
+    while (n-- > 0) v = v << 1 | (unsigned) br_bit(b);
+    return v;
+}
+
+/* variable_bits() of AC-4: groups of n bits, each followed by a bit that says whether one more comes */
+static unsigned ac4_var(bitrd *b, int n) {
+    unsigned v = 0;
+    for (int i = 0; i < 8; i++) {
+        v += br_bits(b, n);
+        if (!br_bit(b)) break;
+        v = (v << n) + (1u << n);
+    }
+    return v;
+}
+
+static void ac4_emdf_info(bitrd *b) {
+    static const int prot[4] = {0, 8, 32, 128};
+    if (br_bits(b, 2) == 3) ac4_var(b, 2); /* emdf_version */
+    if (br_bits(b, 3) == 7) ac4_var(b, 3); /* key_id */
+    if (br_bit(b) && br_bits(b, 2) == 3) ac4_var(b, 2); /* emdf_payloads_substream_info */
+    int primary = (int) br_bits(b, 2), secondary = (int) br_bits(b, 2);
+    b->bit += (size_t) prot[primary] + (size_t) prot[secondary];
+}
+
+static unsigned ac4_group_index(bitrd *b) {
+    unsigned g = br_bits(b, 3);
+    return g == 7 ? g + ac4_var(b, 2) : g;
+}
+
+/* The table of contents of an AC-4 frame (ETSI TS 103 190-2, 6.2.1 ac4_toc), as far as the sampling
+ * rate and the channels of the first substream group. channels stays 0 where the layout is not
+ * said this way: objects (A-JOC), the older bitstream versions, a presentation of other data. */
+static void ac4_toc(const uint8_t *p, size_t n, es_audio_info *o) {
+    bitrd b = {p, n, 0};
+    unsigned version = br_bits(&b, 2);
+    if (version == 3) version += ac4_var(&b, 2);
+    br_bits(&b, 10);                               /* sequence_counter */
+    if (br_bit(&b) && br_bits(&b, 3) > 0) br_bits(&b, 2); /* b_wait_frames, wait_frames */
+    o->sample_rate = br_bit(&b) ? 48000 : 44100;
+    unsigned fri = br_bits(&b, 4); /* frame_rate_index */
+    br_bit(&b);                    /* b_iframe_global */
+    unsigned npres = 1;
+    if (!br_bit(&b)) npres = br_bit(&b) ? ac4_var(&b, 2) + 2 : 0;
+    if (br_bit(&b) && br_bits(&b, 5) + 1 == 0x20) ac4_var(&b, 3); /* payload_base */
+    if (version <= 1 || npres > 16) return;
+    if (br_bit(&b)) { /* b_program_id */
+        br_bits(&b, 16);
+        if (br_bit(&b)) b.bit += 128;
+    }
+    for (unsigned i = 0; i < npres; i++) { /* ac4_presentation_v1_info */
+        int single = br_bit(&b), add_emdf = 0;
+        unsigned cfg = 0;
+        if (!single) {
+            cfg = br_bits(&b, 3);
+            if (cfg == 7) cfg += ac4_var(&b, 2);
+        }
+        while (br_bit(&b)) /* presentation_version */
+            ;
+        if (!single && cfg == 6) {
+            add_emdf = 1;
+        } else {
+            br_bits(&b, 3); /* mdcompat */
+            if (br_bit(&b)) ac4_var(&b, 2); /* presentation_id */
+            int factor = 1; /* frame_rate_multiply_info */
+            if (fri >= 2 && fri <= 4) {
+                if (br_bit(&b)) factor = br_bit(&b) ? 4 : 2;
+            } else if (fri <= 1 || (fri >= 7 && fri <= 9)) {
+                if (br_bit(&b)) factor = 2;
+            }
+            if (fri >= 5 && fri <= 9 && factor == 1) br_bit(&b); /* frame_rate_fractions_info */
+            if (fri >= 10 && fri <= 12 && br_bit(&b)) br_bit(&b);
+            ac4_emdf_info(&b);
+            if (br_bit(&b)) br_bit(&b); /* b_presentation_filter, b_enable_presentation */
+            if (single) {
+                ac4_group_index(&b);
+            } else {
+                br_bit(&b); /* b_multi_pid */
+                unsigned groups = cfg <= 2 ? 2 : cfg <= 4 ? 3 : 0;
+                if (cfg == 5) {
+                    groups = br_bits(&b, 2) + 2;
+                    if (groups == 5) groups += ac4_var(&b, 2);
+                }
+                if (!groups || groups > 32) return; /* other data: its layout is not read */
+                for (unsigned g = 0; g < groups; g++) ac4_group_index(&b);
+            }
+            br_bit(&b); /* b_pre_virtualized */
+            add_emdf = br_bit(&b);
+            br_bits(&b, 2); /* ac4_presentation_substream_info: b_alternative, b_pres_ndot */
+            if (br_bits(&b, 2) == 3) ac4_var(&b, 2);
+        }
+        if (add_emdf) {
+            unsigned k = br_bits(&b, 2);
+            if (k == 0) k = ac4_var(&b, 2) + 4;
+            for (unsigned j = 0; j < k && j < 32; j++) ac4_emdf_info(&b);
+        }
+    }
+    /* ac4_substream_group_info of the first group */
+    br_bits(&b, 2); /* b_substreams_present, b_hsf_ext */
+    if (!br_bit(&b) && br_bits(&b, 2) + 2 == 5) ac4_var(&b, 2); /* n_lf_substreams */
+    if (!br_bit(&b) || b.bit >= n * 8) return; /* b_channel_coded: 0 = objects */
+    /* channel_mode, a prefix code */
+    static const struct {
+        unsigned code;
+        int len, channels;
+    } modes[] = {{0x0, 1, 1},   {0x2, 2, 2},   {0xc, 4, 3},   {0xd, 4, 5},   {0xe, 4, 6},   {0x78, 7, 7},
+                 {0x79, 7, 8},  {0x7a, 7, 7},  {0x7b, 7, 8},  {0x7c, 7, 7},  {0x7d, 7, 8},  {0xfc, 8, 11},
+                 {0xfd, 8, 12}, {0x1fc, 9, 13}, {0x1fd, 9, 14}, {0x1fe, 9, 24}};
+    unsigned code = 0;
+    for (int len = 1; len <= 9; len++) {
+        code = code << 1 | (unsigned) br_bit(&b);
+        for (size_t k = 0; k < sizeof(modes) / sizeof(modes[0]); k++) {
+            if (modes[k].len != len || modes[k].code != code) continue;
+            o->channels = modes[k].channels;
+            if (len >= 8 && modes[k].channels < 24) {
+                /* 7.x.4 and 9.x.4 say which of their channels are there: the two back
+                 * channels, the centre, and none, two or four at the top */
+                static const int top[4] = {0, 2, 2, 4};
+                if (!br_bit(&b)) o->channels -= 2;
+                if (!br_bit(&b)) o->channels -= 1;
+                o->channels -= 4 - top[br_bits(&b, 2)];
+            }
+            return;
+        }
+    }
+}
+
 int es_audio_info_parse(es_codec c, const uint8_t *p, size_t n, es_audio_info *o) {
     memset(o, 0, sizeof(*o));
+    if (c == ES_AC4) {
+        /* sync word 0xAC40, or 0xAC41 with a CRC after the frame; frame size in 16 bits or, after
+         * 0xFFFF, in 24 */
+        for (size_t i = 0; i + 8 <= n; i++) {
+            if (p[i] != 0xac || (p[i + 1] != 0x40 && p[i + 1] != 0x41)) continue;
+            size_t h = (p[i + 2] == 0xff && p[i + 3] == 0xff) ? 7 : 4;
+            ac4_toc(p + i + h, n - i - h, o);
+            return 0;
+        }
+        return -1;
+    }
     if (c == ES_FLAC) /* a packet is a frame; its header says it (the TV gets PCM) */
         return flac_pcm_info(p, n, &o->sample_rate, &o->channels) == 0 && o->sample_rate ? 0 : -1;
     static const int aac_sr[16] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,

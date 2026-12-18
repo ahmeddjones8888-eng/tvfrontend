@@ -42,6 +42,13 @@ installation and usage are in the [README](../README.md).
   `MPEG` is refused). MP2 via minimp3 as PCM ran ~200 ms behind the picture on the G4 (the
   TV's PCM channel, not compensated); it stays for webOS 4 (ACB, not tried natively there)
   and with `"mpa":"pcm"`
+* AC-4 (ETSI TS 103 190-2, in the PMT a private stream with the AC-4 descriptor or the
+  registration `AC-4`) goes to the decoder as Starfish codec `AC4`, the sync frames as they
+  are (`ac4Info`: format `SYNC`). Over HTSP it needs a tvheadend whose parser knows AC-4 (an
+  older one leaves the stream out of the subscription). It is never chosen by itself - not
+  every TV decodes it - only from the audio menu, and then remembered for the channel like
+  any track. On the OLED G4 the decoder reports Dolby Atmos for the AC-4 tracks of La 1 UHD
+  and Rai 4K (5.1.4) and hands it on over eARC
 * FLAC (HTSP only) is decoded by TVF (src/player/flac_pcm.c) into the TV's PCM channel:
   the AAC of DAB+ (frames of 960 samples) decodes neither on the TV nor right in every
   player, and tvh passes it on without loss as FLAC with a transcode profile whose source
