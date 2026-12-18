@@ -78,6 +78,6 @@ void rds_slide_init(rds_slide *s);
 void rds_slide_free(rds_slide *s);
 
 /* The slides of the UECP frames in a packet. 1 = an image is to be shown that
- * was not before: the file in *data and *size (valid until the next call with
- * this rds_slide); 0 = none. */
-int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **data, size_t *size);
+ * was not before: the file in *data and *size, a copy that the caller frees
+ * (the last one, when the packet completes several); 0 = none, *data is NULL. */
+int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, uint8_t **data, size_t *size);

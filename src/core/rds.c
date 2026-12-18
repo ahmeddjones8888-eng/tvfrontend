@@ -347,8 +347,9 @@ static int slide_on(rds_slide *s, const uint8_t **data, size_t *size) {
     return 1;
 }
 
-int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **data, size_t *size) {
-    int found = 0;
+int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, uint8_t **data, size_t *size) {
+    *data = NULL;
+    *size = 0;
     for (size_t i = 0; i < len; i++) {
         if (d[i] != 0xFE) continue;
         size_t j = i + 1;
@@ -359,6 +360,9 @@ int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **d
         const uint8_t *msg = message(d + i + 1, j - i - 1, u, &mfl);
         i = j;
         if (!msg) continue;
+        /* an image this frame made complete: in the buffers of s, good until the next frame only */
+        const uint8_t *img = NULL;
+        size_t n = 0;
         int now = 0;
         if (mfl >= 10 && msg[0] == 0x55 && msg[1] >= 8 && (size_t) msg[1] + 2 <= mfl &&
             (msg[2] << 8 | msg[3]) == RDS2_SLIDESHOW) {
@@ -368,7 +372,7 @@ int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **d
             if ((msg[4] & 0x03) == 0 &&
                 file_frame(s, (msg[4] & 0x3F) >> 2, (msg[5] >> 2) & 7, (unsigned) ((msg[7] & 3) << 8 | msg[8]),
                            (unsigned) ((msg[5] & 3) << 8 | msg[6]), msg + 9, (size_t) msg[1] - 7))
-                now = slide_on(s, data, size);
+                now = slide_on(s, &img, &n);
         } else if (mfl >= 11 && msg[0] == 0x56 && (msg[1] << 8 | msg[2]) == RDS2_SLIDESHOW) {
             /* MEC 0x56 (no length), AID, configuration, the low byte of block A and blocks B to D: the
              * directory trigger group. Block A: mode (bit 7, 0 = directory), toggle, 2 reserved, image
@@ -376,25 +380,33 @@ int rds_uecp_slide(rds_slide *s, const uint8_t *d, size_t len, const uint8_t **d
             s->rds2 = 1;
             if (!(msg[4] & 0x80) && (msg[4] & 0x08)) {
                 s->on = 1 + 8u * (msg[6] & 0x0F) + (msg[4] & 7);
-                now = slide_on(s, data, size);
+                now = slide_on(s, &img, &n);
             }
         } else if (!s->rds2 && mfl >= 11 && msg[0] == 0x2D && msg[1] >= 9 && (size_t) msg[1] + 2 <= mfl &&
                    msg[2] == 'd' && msg[3] == 'l' && msg[4] == 0x02 &&
                    slide_piece(s, msg[5], (unsigned) (msg[6] << 8 | msg[7]), (unsigned) (msg[8] << 8 | msg[9]),
                                msg + 10, (size_t) msg[1] - 8)) {
             /* MEC 0x2D, length, "dl", 0x02, slide, piece (2), pieces (2), the bytes */
-            *data = s->buf;
-            *size = (size_t) (s->count - 1) * SLIDE_PIECE + s->last;
+            img = s->buf;
+            n = (size_t) (s->count - 1) * SLIDE_PIECE + s->last;
             now = 1;
         }
         if (now) {
             /* (the first image after tuning can come in both forms) */
             uint32_t h = 2166136261u;
-            for (size_t k = 0; k < *size; k++) h = (h ^ (*data)[k]) * 16777619u;
-            if (!s->hashed || h != s->hash) found = 1;
+            for (size_t k = 0; k < n; k++) h = (h ^ img[k]) * 16777619u;
+            if (s->hashed && h == s->hash) continue;
+            /* copied at once: a later frame of this packet can begin another image, and that frees
+             * the buffer this one is in */
+            uint8_t *copy = malloc(n);
+            if (!copy) continue;
+            memcpy(copy, img, n);
+            free(*data);
+            *data = copy;
+            *size = n;
             s->hashed = 1;
             s->hash = h;
         }
     }
-    return found;
+    return *data != NULL;
 }

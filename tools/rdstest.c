@@ -53,7 +53,7 @@ static void pes_done(int pid) {
         g_traffic[pid] = traffic;
         printf("pid 0x%04x %9.1f  TP %d, TA %d\n", pid, pts, traffic >> 1, traffic & 1);
     }
-    const uint8_t *img;
+    uint8_t *img;
     size_t size;
     if (rds_uecp_slide(&g_slides[pid], p + off, n - off, &img, &size)) {
         uint32_t h = 2166136261u;
@@ -70,6 +70,7 @@ static void pes_done(int pid) {
                 fclose(o);
             }
         }
+        free(img);
     }
 }
 

@@ -392,19 +392,15 @@ static void on_data(void *user, int index, const uint8_t *d, size_t len, long lo
             mt_log("[side] RDS: traffic announcement at PI %04X over", pi);
             g_other_pi = 0;
         }
-        const uint8_t *img;
+        uint8_t *img;
         size_t n;
         if (rds_uecp_slide(&g_slide_parts, d, len, &img, &n)) {
-            uint8_t *copy = malloc(n);
-            if (copy) {
-                memcpy(copy, img, n);
-                free(g_slide);
-                g_slide = copy;
-                g_slide_len = n;
-                static unsigned serial;
-                if (++serial == 0) serial = 1;
-                g_slide_serial = serial;
-            }
+            free(g_slide);
+            g_slide = img;
+            g_slide_len = n;
+            static unsigned serial;
+            if (++serial == 0) serial = 1;
+            g_slide_serial = serial;
         }
     } else {
         for (int i = 0; i < g_ndsmcc; i++)
