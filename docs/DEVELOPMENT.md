@@ -378,6 +378,7 @@ in a trusted network only.
     echo "VDROP 20" | socat - UDP:<tv>:5556                 # test: discard 20 s of video (picture watchdog)
     echo "CUT 2" | socat - UDP:<tv>:5556                    # test: cut the recording's connection, fail 2 reconnects (5 = give up)
     echo "TVON" | socat - UDP:<tv>:5556                     # test: as if the TV was just switched on (Kore rule)
+    echo "RECFILE http://<pc>:8000/file.ts" | socat - UDP:<tv>:5556  # test: play a TS file like a recording (the server must answer byte ranges)
     echo "LOCAL ttx/subtitles?page=777&since=0" | socat - UDP:<tv>:5556  # own teletext/subtitle memory (HTSP) -> log, with picture PTS
     echo "KEYSHORT YELLOW" | socat - UDP:<tv>:5556          # colour key or OK, short/long as if pressed (KEYLONG ...)
     echo "PTR UP 300 480" | socat - UDP:<tv>:5556          # pointer: MOVE/DOWN/UP x y

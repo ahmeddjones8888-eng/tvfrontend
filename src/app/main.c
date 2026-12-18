@@ -1925,6 +1925,14 @@ static void on_debug(const char *c) {
             int r = luna_call(uri, c + 5 + n, on_luna_debug_reply, NULL);
             mt_log("[luna] %s -> %s", uri, r == 0 ? "sent" : "failed");
         }
+    } else if (!strncmp(c, "RECFILE ", 8)) { /* RECFILE <url>: a TS file played like a recording (test) */
+        cJSON *item = cJSON_CreateObject();
+        if (item) {
+            cJSON_AddStringToObject(item, "id", "debug");
+            cJSON_AddStringToObject(item, "title", "Test file");
+            cJSON_AddStringToObject(item, "fileUrl", c + 8);
+            app_play_recording(item);
+        }
     } else if (!strncmp(c, "MEDIA ", 6)) { /* MEDIA <URI|HLS|MPEG-DASH> <url>: media URL instead of live */
         char type[16];
         int n = 0;
