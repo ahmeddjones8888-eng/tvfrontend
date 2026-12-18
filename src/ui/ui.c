@@ -174,6 +174,12 @@ static void *fetch_thread(void *arg) {
         pthread_mutex_unlock(&g_jlock);
 
         fetch(j);
+        if (j->data && img_too_large(j->data, j->len)) {
+            /* not kept: what is not decoded here would go to LVGL's decoders as it is */
+            free(j->data);
+            j->data = NULL;
+            j->len = 0;
+        }
         trim_png(j);
         decode_jpeg(j);
 

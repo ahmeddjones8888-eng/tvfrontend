@@ -9,6 +9,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The largest image that is decoded, by what its header says: 8192 on a side and 8 Mi pixels (a
+ * 4K frame, 32 MiB as ARGB8888). The functions below treat a larger one as not readable. */
+#define IMG_MAX_SIDE 8192
+#define IMG_MAX_PIXELS ((uint64_t) 8 << 20)
+
+/* 1 = a PNG or JPEG whose header says a size that is not decoded. For data that goes on to
+ * another decoder as it is (LVGL's), which has no limit of its own. */
+int img_too_large(const uint8_t *in, size_t len);
+
 /* PNG in, trimmed PNG in *out (malloc, to be freed by the caller).
  * 1 = trimmed, 0 = not a PNG, not readable or nothing to cut away. */
 int img_trim_png(const uint8_t *in, size_t len, uint8_t **out, size_t *out_len);

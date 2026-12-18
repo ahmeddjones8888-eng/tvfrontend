@@ -26,13 +26,54 @@
 
 #define TRIM_TOL 10 /* deviation per channel that still counts as border (sharp: 10) */
 
+static const uint8_t png_sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+
+/* The size the header of a PNG or JPEG says, read without decoding. 0 = neither, or no header
+ * that can be read. A file of a few kilobytes can say an image of gigabytes, and slides come from
+ * the broadcast, logos and EPG images from the net. */
+static int img_dims(const uint8_t *in, size_t len, uint32_t *w, uint32_t *h) {
+    int png = len >= 24 && !memcmp(in, png_sig, 8);
+    if (png && !memcmp(in + 12, "IHDR", 4)) {
+        /* the first chunk: its length, "IHDR", width, height */
+        *w = (uint32_t) in[16] << 24 | (uint32_t) in[17] << 16 | (uint32_t) in[18] << 8 | in[19];
+        *h = (uint32_t) in[20] << 24 | (uint32_t) in[21] << 16 | (uint32_t) in[22] << 8 | in[23];
+        return 1;
+    }
+    /* a JPEG, or a PNG that begins with another chunk (stb reads Apple's variant): as stb sees it */
+    if ((png || (len >= 4 && in[0] == 0xFF && in[1] == 0xD8 && in[2] == 0xFF)) && len <= INT32_MAX) {
+        int x = 0, y = 0, n = 0;
+        if (!stbi_info_from_memory(in, (int) len, &x, &y, &n) || x < 0 || y < 0) return 0;
+        *w = (uint32_t) x;
+        *h = (uint32_t) y;
+        return 1;
+    }
+    return 0;
+}
+
+static int fits(uint32_t w, uint32_t h) {
+    return w > 0 && h > 0 && w <= IMG_MAX_SIDE && h <= IMG_MAX_SIDE && (uint64_t) w * h <= IMG_MAX_PIXELS;
+}
+
+int img_too_large(const uint8_t *in, size_t len) {
+    uint32_t w = 0, h = 0;
+    return in && img_dims(in, len, &w, &h) && !fits(w, h);
+}
+
+/* The pixels (R, G, B, A) of a PNG or JPEG of a size that is decoded, to be freed with
+ * stbi_image_free(); NULL = not one, too large or not readable. The only place that decodes. */
+static uint8_t *load(const uint8_t *in, size_t len, int *w, int *h) {
+    uint32_t iw = 0, ih = 0;
+    int n = 0;
+    if (!img_dims(in, len, &iw, &ih) || !fits(iw, ih)) return NULL;
+    return stbi_load_from_memory(in, (int) len, w, h, &n, 4);
+}
+
 int img_trim_png(const uint8_t *in, size_t len, uint8_t **out, size_t *out_len) {
-    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     *out = NULL;
     *out_len = 0;
-    if (!in || len < 8 || len > 16u << 20 || memcmp(in, sig, 8) != 0) return 0;
-    int w = 0, h = 0, n = 0;
-    uint8_t *px = stbi_load_from_memory(in, (int) len, &w, &h, &n, 4);
+    if (!in || len < 8 || len > 16u << 20 || memcmp(in, png_sig, 8) != 0) return 0;
+    int w = 0, h = 0;
+    uint8_t *px = load(in, len, &w, &h);
     if (!px) return 0;
     /* reference: top left pixel; if it is transparent, only alpha counts */
     const uint8_t bg[4] = {px[0], px[1], px[2], px[3]};
@@ -78,13 +119,11 @@ int img_decode_jpeg(const uint8_t *in, size_t len, int max_w, int max_h, uint8_t
 }
 
 int img_decode(const uint8_t *in, size_t len, int max_w, int max_h, uint8_t **out, int *w, int *h) {
-    static const uint8_t png[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     *out = NULL;
     *w = *h = 0;
     if (!in || len < 8 || len > 16u << 20) return 0;
-    if (!(in[0] == 0xFF && in[1] == 0xD8 && in[2] == 0xFF) && memcmp(in, png, 8) != 0) return 0;
-    int iw = 0, ih = 0, n = 0;
-    uint8_t *px = stbi_load_from_memory(in, (int) len, &iw, &ih, &n, 4);
+    int iw = 0, ih = 0;
+    uint8_t *px = load(in, len, &iw, &ih);
     if (!px) return 0;
     /* scale down by an integer factor (average over f x f) until it fits into max_w x max_h */
     int f = 1;
