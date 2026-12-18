@@ -51,7 +51,7 @@ static row_ui ui[PAGE];
 /* options of the open selection */
 static const char *opt_action[4];
 static int n_opt;
-static const cJSON *opt_item;
+static cJSON *opt_item; /* a copy of the recording or timer: the lists can come anew while the menu is open */
 
 /* ---------------- Helpers ---------------- */
 
@@ -644,20 +644,23 @@ void recbrowser_close(void) {
 
 int recbrowser_visible(void) { return vis; }
 
+/* The rows point into the lists, and rebuild() still reads the selected row of the old ones for
+ * its key: the old list goes only after it. */
 void recbrowser_on_recordings(cJSON *list) {
-    cJSON_Delete(recs);
+    cJSON *old = recs;
     recs = cJSON_IsArray(list) ? list : (cJSON_Delete(list), cJSON_CreateArray());
     have_recs = 1;
     rebuild();
+    cJSON_Delete(old);
     if (vis) render();
 }
 
 void recbrowser_on_timers(cJSON *list) {
-    cJSON_Delete(timers);
+    cJSON *old = timers;
     timers = cJSON_IsArray(list) ? list : (cJSON_Delete(list), cJSON_CreateArray());
-    if (!have_recs) return;
-    rebuild();
-    if (vis) render();
+    if (have_recs) rebuild(); /* (no rows before the first list of recordings) */
+    cJSON_Delete(old);
+    if (have_recs && vis) render();
 }
 
 static void move(int d) {
@@ -704,7 +707,8 @@ static void select_row(void) {
             labels[n_opt] = _("Record series");
             opt_action[n_opt++] = "recordSeries";
         }
-        opt_item = t;
+        cJSON_Delete(opt_item);
+        opt_item = cJSON_Duplicate(t, 1);
         choice_open(jstr(t, "title"), labels, n_opt, -1, 0, on_option, NULL);
         return;
     }
@@ -734,7 +738,8 @@ static void select_row(void) {
         opt_action[0] = "resume";
         opt_action[1] = "start";
         n_opt = 2;
-        opt_item = it;
+        cJSON_Delete(opt_item);
+        opt_item = cJSON_Duplicate(it, 1);
         choice_open(*jstr(it, "subtitle") ? jstr(it, "subtitle") : jstr(it, "title"), labels, 2, -1, 0, on_option,
                     NULL);
     } else {
