@@ -1279,6 +1279,7 @@ static void decode_restart(player *b, const char *why) {
     flac_pcm_free(b->flac);
     b->flac = NULL;
     b->state = ST_WAIT_KEY;
+    b->radio_held = 0; /* radio finds its entry again */
     b->base90 = 0;
     b->ptd_ns = 0;
     b->last_vpts_ns = b->last_apts_ns = b->last_fed_vpts_ns = b->last_fed_apts_ns = 0;
@@ -1309,8 +1310,7 @@ static void stream_change_restart(player *b) {
     b->state = ST_IDLE;
     b->vpid = b->apid = -1;
     b->radio = 0;
-    b->radio_held = 0;
-    b->side_bits = 0;
+    /* (side_bits stay: the new start has set them already) */
     b->vcodec = b->acodec = ES_NONE;
     b->pcm_mode = 0;
     b->have_ainfo = 0;
