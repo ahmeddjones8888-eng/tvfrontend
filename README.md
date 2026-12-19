@@ -42,7 +42,10 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   "Traffic announcement" under it. A station whose announcements another one carries (DAB: a
   cluster, BR24 and BAYERN 3 say) gets that one's PI in its RDS (EON); TVF then plays that
   station for the announcement and goes back when it is over, as a car radio does - setting
-  "Traffic announcements of other stations" (default: switch over). It needs a tvheadend that
+  "Traffic announcements of other stations" (default: switch over). With "Volume of traffic
+  announcements" (+2 to +10 steps, default unchanged) TVF turns the volume up by so many steps
+  while an announcement is on, and down again after it. The steps are presses of the volume
+  keys: with the sound at an external device over ARC the TV cannot tell whether it took them. It needs a tvheadend that
   gives the service ids of the channels (the tvheadend fork, hctlnet/tvheadend#24).
   DAB+ without loss: the AAC of DAB+ (frames of 960 samples) plays neither on the TV nor right
   in every player. tvheadend can pass it on as FLAC with a transcode profile whose source audio
@@ -229,7 +232,7 @@ Wi-Fi/LAN*).
 ### Settings
 
 All settings are on the settings page (**hold red**): language, key layout, screen protection, server address and
-login, the profile for radio, traffic announcements of other stations, radio stations with an HbbTV app, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
+login, the profile for radio, traffic announcements of other stations and their volume, radio stations with an HbbTV app, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
 with *Save and restart*.
 
 ## Troubleshooting

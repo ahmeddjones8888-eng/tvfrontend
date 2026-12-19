@@ -76,6 +76,9 @@ static const char *const EG_L[] = {N_("Rules per channel"), N_("Direct"), N_("Fi
 /* HbbTV device identification (User-Agent, main.c hbbtv_ua_device) */
 static const char *const TA_V[] = {"switch", "off"};
 static const char *const TA_L[] = {N_("Switch over"), N_("Off")};
+static const char *const TV_V[] = {"0", "2", "4", "6", "8", "10"};
+static const char *const TV_L[] = {N_("Unchanged"), N_("+2 steps"), N_("+4 steps"), N_("+6 steps"), N_("+8 steps"),
+                                   N_("+10 steps")};
 static const char *const RH_V[] = {"app", "screen"};
 static const char *const RH_L[] = {N_("Show the app"), N_("Radio screen (RDS)")};
 static const char *const UA_V[] = {"auto", "webos6", "lg2024"};
@@ -152,6 +155,7 @@ static void build_items(void) {
     add(T_PASSWORD, "tvh.pass", N_("Password"));
     add(T_TEXT, "tvh.radio_profile", N_("Profile for radio"));
     add_choice("radio.ta", N_("Traffic announcements of other stations"), TA_V, TA_L, 2);
+    add_choice("radio.ta_volume", N_("Volume of traffic announcements"), TV_V, TV_L, 6);
     add_choice("radio.hbbtv", N_("Radio stations with an HbbTV app"), RH_V, RH_L, 2);
     add(T_HEADER, NULL, N_("HbbTV"));
     add_choice("hbbtv.egress", N_("Internet access"), EG_V, EG_L, 3);

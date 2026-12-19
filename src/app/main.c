@@ -155,6 +155,7 @@ static int g_restart; /* settings saved: restart after cleaning up */
  * Otherwise "Standard" (classic). The settings are Red long without a visible
  * HbbTV in both. */
 static int g_keys_hbbtv;
+static int g_ta_test; /* debug port "TRAFFIC 1": a traffic announcement of the channel as if its RDS said so */
 /* "radio.hbbtv" = screen: the HbbTV app of a radio station (the ARD's carry
  * their visual radio so) does not start by itself with "HbbTV first" - TVF's
  * radio screen with the RDS shows; Red opens the app (preloaded) */
@@ -652,7 +653,8 @@ static void radio_update(void) {
             mt_log("[app] RDS alarm (PTY 31) on %d %s", app.channel, app.chname);
         }
         alarm_said = pty == 31;
-        radio_set(app.channel, app.chname, app.icon, covered ? "" : rt, sidedata_traffic(), &now, &next);
+        radio_set(app.channel, app.chname, app.icon, covered ? "" : rt, sidedata_traffic() | (g_ta_test ? 3 : 0), &now,
+                  &next);
         /* the slide of its slideshow, when it has one and that changed */
         static unsigned slide;
         uint8_t *img = NULL;
@@ -723,6 +725,74 @@ static void ta_update(void) {
     snprintf(msg, sizeof(msg), _("Traffic announcement on %s"), name);
     osd_message(msg, 4000, 0);
     tvsrc_tune_keep_last(ch);
+}
+
+/* The volume of a traffic announcement ("radio.ta_volume": steps up, 0 =
+ * none): while one is on - the TA of the channel played, or the switch to
+ * another station for one - TVF turns the volume of the TV up by so many
+ * steps, and down by as many when it is over. The steps are presses of the
+ * volume keys (com.webos.audio/volumeUp, volumeDown): with the sound at an
+ * external device (ARC) the TV has no volume of its own to set or read, and
+ * whether the device took a step is not told - the steps are blind. One step
+ * every TA_STEP_MS; over when off for TA_OFF_MS (a TA flag that blinks makes
+ * no steps), at once in the background and at the end of TVF. */
+#define TA_STEP_MS 250
+#define TA_OFF_MS 3000
+static int g_ta_steps;
+static struct {
+    int target;    /* steps up wanted now: g_ta_steps during an announcement, else 0 */
+    int net;       /* steps up sent less steps down sent */
+    uint32_t off_at, sent_at;
+} tav;
+
+static void on_volume_reply(const char *reply, void *user) {
+    if (!reply || !strstr(reply, "\"returnValue\":true"))
+        mt_log("[app] traffic announcement: volume %s: %s", (const char *) user, reply ? reply : "no reply");
+}
+
+/* one step towards the volume wanted; 0 = there */
+static int ta_volume_step(void) {
+    if (tav.net == tav.target) return 0;
+    int up = tav.net < tav.target;
+    if (luna_call(up ? "luna://com.webos.audio/volumeUp" : "luna://com.webos.audio/volumeDown", "{}", on_volume_reply,
+                  up ? "up" : "down") != 0) {
+        mt_log("[app] traffic announcement: no volume keys, %d steps left", tav.target - tav.net);
+        tav.target = tav.net; /* (nothing to send them with) */
+        return 0;
+    }
+    tav.net += up ? 1 : -1;
+    tav.sent_at = SDL_GetTicks();
+    return 1;
+}
+
+static void ta_volume_update(void) {
+    if (!g_ta_steps && !tav.net) return;
+    uint32_t now = SDL_GetTicks();
+    /* (during a recording the station of before says nothing any more) */
+    int on = !app.background && !recplay_active() && ((sidedata_traffic() & 1) || ta.to || g_ta_test);
+    if (on) {
+        tav.off_at = 0;
+        if (tav.target != g_ta_steps) {
+            tav.target = g_ta_steps;
+            mt_log("[app] traffic announcement: volume up %d steps", g_ta_steps);
+        }
+    } else if (tav.target) {
+        if (!tav.off_at) tav.off_at = now ? now : 1;
+        if (app.background || now - tav.off_at >= TA_OFF_MS) {
+            mt_log("[app] traffic announcement over: volume down %d steps", tav.net);
+            tav.target = 0;
+            tav.off_at = 0;
+        }
+    }
+    if (now - tav.sent_at >= TA_STEP_MS) ta_volume_step();
+}
+
+/* at the end of TVF: the steps up still on go down now */
+static void ta_volume_exit(void) {
+    if (tav.net <= 0) return;
+    mt_log("[app] exit during a traffic announcement: volume down %d steps", tav.net);
+    tav.target = 0;
+    while (ta_volume_step()) SDL_Delay(TA_STEP_MS);
 }
 
 /* ---------------- Screen protection (OLED) ---------------- */
@@ -1783,6 +1853,7 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.saver_dark")) snprintf(out, n, "5");
     else if (!strcmp(key, "ui.lang")) snprintf(out, n, "auto");
     else if (!strcmp(key, "radio.ta")) snprintf(out, n, "switch");
+    else if (!strcmp(key, "radio.ta_volume")) snprintf(out, n, "0");
     else if (!strcmp(key, "radio.hbbtv")) snprintf(out, n, "app");
     else if (!strcmp(key, "kore.name")) snprintf(out, n, "TVF");
     else if (!strcmp(key, "kore.http_port")) snprintf(out, n, "8080");
@@ -2154,6 +2225,9 @@ static void on_debug(const char *c) {
         player_test_drop_video(app.pl, atoi(c + 6));
     } else if (!strncmp(c, "CUT", 3) && (!c[3] || c[3] == ' ')) { /* CUT [n]: cut the file connection (test) */
         player_test_cut(app.pl, c[3] ? atoi(c + 4) : 0);
+    } else if (!strncmp(c, "TRAFFIC ", 8)) { /* TRAFFIC 1|0: a traffic announcement of the channel on/off (test) */
+        g_ta_test = atoi(c + 8) != 0;
+        mt_log("[app] test: traffic announcement %s", g_ta_test ? "on" : "off");
     } else if (!strncmp(c, "WHEEL ", 6)) { /* WHEEL 1 / WHEEL -1 */
         on_wheel(atoi(c + 6) > 0 ? 1 : -1);
     } else if (!strncmp(c, "LUNA ", 5)) { /* LUNA <uri> <json>: call a system service */
@@ -2692,6 +2766,11 @@ int main(int argc, char *argv[]) {
         cfg_get("radio.ta", ta_mode, sizeof(ta_mode));
         g_ta_switch = !strcmp(ta_mode, "switch");
         mt_log("[app] traffic announcements of other stations: %s", g_ta_switch ? "switch over" : "off");
+        char tv[16];
+        cfg_get("radio.ta_volume", tv, sizeof(tv));
+        g_ta_steps = atoi(tv);
+        g_ta_steps = g_ta_steps < 0 ? 0 : g_ta_steps > 20 ? 20 : g_ta_steps;
+        mt_log("[app] volume of traffic announcements: %d steps up", g_ta_steps);
         char rh[16];
         cfg_get("radio.hbbtv", rh, sizeof(rh));
         g_radio_screen = !strcmp(rh, "screen");
@@ -3082,6 +3161,7 @@ int main(int argc, char *argv[]) {
         reception_tick();
         radio_update();
         ta_update();
+        ta_volume_update();
         saver_update();
         recplay_tick();
         info_tick();
@@ -3144,6 +3224,7 @@ int main(int argc, char *argv[]) {
     hbbmedia_stop_all();
     hbbmedia_flush(1500);
     player_destroy(app.pl);
+    ta_volume_exit(); /* (takes 250 ms a step: not before the decoder is free) */
     ui_shutdown();
     if (wid[0]) destroy_win(wid);
     SDL_DestroyRenderer(ren);

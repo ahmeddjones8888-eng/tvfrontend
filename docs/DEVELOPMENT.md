@@ -396,6 +396,7 @@ in a trusted network only.
     echo "KEYSHORT YELLOW" | socat - UDP:<tv>:5556          # colour key or OK, short/long as if pressed (KEYLONG ...)
     echo "CHANNEL 208" | socat - UDP:<tv>:5556              # tune a channel by its number (instead of digits)
     echo "SERVICE <uuid> SWR3" | socat - UDP:<tv>:5556      # play a service of tvh without a channel (as the service list does; name optional)
+    echo "TRAFFIC 1" | socat - UDP:<tv>:5556                # test: a traffic announcement of the channel on (TRAFFIC 0: off) - its volume steps
     echo "PTR UP 300 480" | socat - UDP:<tv>:5556          # pointer: MOVE/DOWN/UP x y
     echo 'LUNA luna://com.webos.settingsservice/getSystemSettings {"keys":["localeInfo"]}' \
         | socat - UDP:<tv>:5556                            # system service, reply in the log
