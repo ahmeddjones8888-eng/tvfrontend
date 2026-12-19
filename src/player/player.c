@@ -1441,6 +1441,13 @@ static void htsp_feeder(player *b) {
             else if (pl && stream >= 0 && stream < 64 && (b->layout_bits >> stream & 1))
                 other_track_layout(b, stream, pl, pll);
         } else if (!strcmp(method, "subscriptionStart")) {
+            if (started && !reconf) {
+                /* without a stop before: tvh took the service to another
+                 * input (the other dish, say); the time base is a new one */
+                mt_log("[htsp] new start within the subscription: the service comes through another input");
+                reconf = 1;
+                reconf_at = mt_now_ns();
+            }
             if (reconf) {
                 /* the old picture stood until here; now the new streams: a
                  * running pipeline goes on (on_pmt checks the codecs),
