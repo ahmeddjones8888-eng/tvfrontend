@@ -2689,7 +2689,9 @@ static void rebuffer_tick(player *b, int64_t now) {
                !b->feeder_eof && b->t_first_frame && shown && b->last_fed_vpts_ns;
     if (!live) {
         b->rebuf_low_since = 0;
-        if (b->rebuf && !b->paused && b->thread_running && b->state == ST_FEEDING) rebuffer_hold(b, 0);
+        /* (also when a new start came while it was held) */
+        if (b->rebuf && !b->paused && b->thread_running && (b->state == ST_FEEDING || b->state == ST_REJOIN))
+            rebuffer_hold(b, 0);
         b->rebuf = 0;
         return;
     }
