@@ -93,6 +93,11 @@ void smp_api_destroy(smp_api *a);
 
 bool smp_api_notify_foreground(smp_api *a);
 const char *smp_api_media_id(smp_api *a);
+/* before a Load() with "format":"TS": an earlier Load() with "RAW" took away the
+ * rank of the element that finds the sound decoder (for the whole process); with
+ * sound the pipeline would then never finish loading */
+void smp_api_prepare_ts(void);
+
 bool smp_api_load(smp_api *a, const char *payload, smp_event_fn cb, void *user);
 bool smp_api_play(smp_api *a);
 bool smp_api_pause(smp_api *a);

@@ -324,6 +324,25 @@ bool smp_api_notify_foreground(smp_api *a) {
 
 const char *smp_api_media_id(smp_api *a) { return a->inner->getMediaID(); }
 
+void smp_api_prepare_ts(void) {
+    const unsigned rank0 = 300; /* decproxy before the first "RAW" pipeline (webOS 26) */
+    void *g = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_NOLOAD);
+    if (!g) return; /* no pipeline yet */
+    auto registry = reinterpret_cast<void *(*)()>(dlsym(g, "gst_registry_get"));
+    auto lookup = reinterpret_cast<void *(*)(void *, const char *)>(dlsym(g, "gst_registry_lookup_feature"));
+    auto get_rank = reinterpret_cast<unsigned (*)(void *)>(dlsym(g, "gst_plugin_feature_get_rank"));
+    auto set_rank = reinterpret_cast<void (*)(void *, unsigned)>(dlsym(g, "gst_plugin_feature_set_rank"));
+    auto unref = reinterpret_cast<void (*)(void *)>(dlsym(g, "gst_object_unref"));
+    if (registry && lookup && get_rank && set_rank && unref) {
+        void *f = lookup(registry(), "decproxy");
+        if (f) {
+            if (get_rank(f) == 0) set_rank(f, rank0);
+            unref(f);
+        }
+    }
+    dlclose(g);
+}
+
 bool smp_api_load(smp_api *a, const char *payload, smp_event_fn cb, void *user) {
     if (!a->inner->Load(payload, cb, user)) return false;
     if (a->acb) {

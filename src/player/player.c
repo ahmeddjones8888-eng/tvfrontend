@@ -9,6 +9,7 @@
 #include "log.h"
 #include "smp_api.h"
 #include "ts.h"
+#include "tsmux.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -195,6 +196,9 @@ struct player {
     int pcm_mode;        /* the TV gets PCM: MP2 via minimp3, FLAC via flac_pcm */
     mpa_pcm *mpa;
     flac_pcm *flac;
+    int ts_out;          /* the pipeline gets a transport stream (MPEG-2 video, see tsmux.h) */
+    tsmux tsm;
+    int64_t ts_clock_ns; /* under lock: its first clock, the pipeline counts from there */
     qitem *qhead, *qtail;
     size_t qbytes;
     int64_t last_vpts_ns, last_apts_ns, last_fed_vpts_ns, last_fed_apts_ns;
@@ -345,12 +349,13 @@ static const char *video_name(es_codec c) {
 }
 
 static const char *audio_name(const player *b, es_codec c) {
+    if (b->ts_out && !tsmux_audio_ok(c)) return NULL;
     switch (c) {
     case ES_AC3: return "AC3";
     case ES_EAC3: return "AC3 PLUS";
     case ES_AAC_ADTS:
     case ES_AAC_LATM: return "AAC";
-    case ES_MPA: return b->pcm_mode ? "PCM" : b->mpa_name;
+    case ES_MPA: return b->pcm_mode ? "PCM" : b->ts_out ? "MP3" : b->mpa_name;
     case ES_FLAC: return "PCM";
     case ES_DTS: return "DTS";
     case ES_AC4: return "AC4";
@@ -379,10 +384,10 @@ static int build_load_payload(player *b, char *out, size_t cap, int with_audio) 
     else sb(&s, ",\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":\"%s\"", vname);
     if (aname && !b->radio) sb(&s, ",\"audio\":\"%s\"", aname);
     sb(&s, "},\"esInfo\":{\"pauseAtDecodeTime\":%s,\"seperatedPTS\":true,\"ptsToDecode\":%lld",
-       b->pad ? "true" : "false", (long long) b->ptd_ns);
+       b->pad && !b->ts_out ? "true" : "false", b->ts_out ? 0LL : (long long) b->ptd_ns);
     if (b->fps > 0) sb(&s, ",\"videoFpsValue\":%d,\"videoFpsScale\":1", b->fps);
     sb(&s, "}");
-    sb(&s, ",\"format\":\"RAW\",\"provider\":\"%s\"", b->app_id);
+    sb(&s, ",\"format\":\"%s\",\"provider\":\"%s\"", b->ts_out ? "TS" : "RAW", b->app_id);
     if (aname && b->acodec == ES_EAC3)
         sb(&s, ",\"ac3PlusInfo\":{\"channels\":%d,\"frequency\":%g}", b->ainfo.channels, freq);
     if (aname && b->acodec == ES_AC4) /* the keys Kodi's webOS pipeline sends */
@@ -417,10 +422,14 @@ static int build_load_payload(player *b, char *out, size_t cap, int with_audio) 
 /* Feed                                                                */
 /* ------------------------------------------------------------------ */
 
+/* under lock: fed with a transport stream, the pipeline never starts when Play()
+ * comes before LOADCOMPLETED */
+static int play_allowed(const player *b) { return !b->ts_out || b->load_completed; }
+
 /* gen: from a pipeline event only for its session, -1 = feeder */
 static void ensure_playing(player *b, int gen) {
     pthread_mutex_lock(&b->lock);
-    int issue = !b->play_issued;
+    int issue = !b->play_issued && play_allowed(b) && !(b->ts_out && b->paused);
     pthread_mutex_unlock(&b->lock);
     if (!issue) return;
     smp_api *api = api_get(b, 0, gen);
@@ -438,8 +447,21 @@ static void ensure_playing(player *b, int gen) {
 static int feed(player *b, const uint8_t *data, size_t len, int64_t pts_ns, int es) {
     char reply[160];
     int64_t t_begin = 0;
+    const uint8_t *out = data;
+    size_t out_len = len;
+    if (b->ts_out) {
+        int first = !b->tsm.started;
+        out = tsmux_pes(&b->tsm, es == SMP_ES_VIDEO, data, len, pts_ns > 0 ? pts_ns * 9 / 100000 : 0, &out_len);
+        if (!out) return -1;
+        if (first) {
+            pthread_mutex_lock(&b->lock);
+            b->ts_clock_ns = b->tsm.first90 * 100000 / 9;
+            pthread_mutex_unlock(&b->lock);
+        }
+    }
     for (;;) {
-        smp_feed_result r = smp_api_feed(b->api, data, (unsigned) len, pts_ns, es, reply, sizeof(reply));
+        smp_feed_result r = smp_api_feed(b->api, out, (unsigned) out_len, pts_ns, b->ts_out ? SMP_ES_VIDEO : es, reply,
+                                         sizeof(reply));
         if (r == SMP_FEED_OK) {
             if (es == SMP_ES_VIDEO) {
                 b->v_fed++;
@@ -626,6 +648,10 @@ static void do_load(player *b) {
         b->state = ST_DONE;
         return;
     }
+    if (b->ts_out) {
+        tsmux_init(&b->tsm, b->vcodec, with_audio ? b->acodec : ES_NONE);
+        smp_api_prepare_ts();
+    }
     smp_api_notify_foreground(b->api);
     mt_log("[player] Load: %s", payload);
     b->t_load_call = mt_now_ns();
@@ -799,7 +825,8 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
     b->vcodec = vi >= 0 ? pmt->es[vi].codec : ES_NONE;
     b->apid = apid;
     b->acodec = b->apid >= 0 ? pmt->es[ai].codec : ES_NONE;
-    b->pcm_mode = (b->acodec == ES_MPA && !strcasecmp(b->mpa_name, "pcm")) || b->acodec == ES_FLAC;
+    b->ts_out = !b->radio && b->vcodec == ES_MPEG2V;
+    b->pcm_mode = !b->ts_out && ((b->acodec == ES_MPA && !strcasecmp(b->mpa_name, "pcm")) || b->acodec == ES_FLAC);
     b->maxw = b->cfg_maxw > 0 ? b->cfg_maxw : (b->vcodec == ES_HEVC ? 3840 : 1920);
     b->maxh = b->cfg_maxh > 0 ? b->cfg_maxh : (b->vcodec == ES_HEVC ? 2160 : 1080);
     if (b->radio)
@@ -1809,6 +1836,7 @@ static void reset_session(player *b) {
     flac_pcm_free(b->flac);
     b->flac = NULL;
     b->pcm_mode = 0;
+    b->ts_out = 0;
     b->vpid = b->apid = -1;
     b->radio = 0;
     b->radio_held = 0;
@@ -1949,7 +1977,7 @@ static void event_cb(int type, int64_t num, const char *str, void *user) {
     case SMP_EV_FRAMEREADY:
         pthread_mutex_lock(&b->lock); /* 64 bits: avoid torn reads in the main thread */
         b->frames++;
-        b->last_frame_pts = num;
+        b->last_frame_pts = b->ts_out ? num + b->ts_clock_ns : num;
         b->last_frame_at = now;
         pthread_mutex_unlock(&b->lock);
         /* radio: the first sound counts (PLAYING), not these */
@@ -2317,6 +2345,13 @@ void player_set_paused(player *b, int paused) {
     b->rebuf_low_since = 0;
     if (!paused) b->resumed_at = mt_now_ns();
     if (!api) return;
+    pthread_mutex_lock(&b->lock);
+    int wait = !play_allowed(b);
+    pthread_mutex_unlock(&b->lock);
+    if (wait) { /* LOADCOMPLETED looks at b->paused */
+        api_put(b, api);
+        return;
+    }
     int ok = paused ? smp_api_pause(api) : smp_api_play(api);
     api_put(b, api);
     mt_log("[player] %s -> %s", paused ? "Pause()" : "Play()", ok ? "ok" : "FAILED");
@@ -2801,6 +2836,7 @@ void player_stop(player *b) {
 void player_destroy(player *b) {
     if (!b) return;
     player_stop(b);
+    tsmux_free(&b->tsm);
     pthread_mutex_destroy(&b->lock);
     pthread_cond_destroy(&b->cond);
     free(b);

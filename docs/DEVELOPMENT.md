@@ -46,6 +46,13 @@ installation and usage are in the [README](../README.md).
   subtitles (the bit is on 150 German, 799 Danish, 775 empty). Labels as for DVB: language,
   "(hard of hearing)" for type 5, "(teletext)". Build option `TVF_PMT_FALLBACK` (CMake,
   default ON) – OFF leaves the lookup out
+* MPEG-2 video (SD channels): the TV's pipeline takes no MPEG-2 pictures as an
+  elementary stream (webOS 26: it knows the codec name, but has no caps for it,
+  every `Feed()` fails). `tsmux.c` packs picture and sound into a transport stream,
+  loaded with `"format":"TS"`. Three things differ from `"RAW"`: `Play()` only after
+  LOADCOMPLETED; the frame times count from the first PCR; and before `Load()` the
+  rank of the GStreamer element `decproxy` is set back (`smp_api_prepare_ts`), as a
+  `"RAW"` pipeline sets it to 0 for the whole process.
 * Audio: AC-3/E-AC-3/AAC/MP2 directly to the TV's decoder (MP2 as Starfish codec `MP3`;
   `MPEG` is refused). MP2 via minimp3 as PCM ran ~200 ms behind the picture on the G4 (the
   TV's PCM channel, not compensated); it stays for webOS 4 (ACB, not tried natively there)
@@ -466,6 +473,7 @@ read-only by `mkgrid.py`/`mkrecs.py` from a running TVF's Kodi JSON-RPC, `TVF_KO
 | `tools/tatest.c` | Check when a traffic announcement switches the station and back (`src/app/ta.c`) |
 | `tools/uitest` | Render the UI on a PC (PNG), without SDL/TV |
 | `tools/webmedia-test` | Test bench for the WebKit media server and CDM host |
+| `tools/tsmuxtest.c` | Pack a TS file anew with `src/player/tsmux.c` (to check with ffmpeg) |
 | `tools/i18n_check.py` | Check the translation files against the sources |
 
 The SDL surface lies above the video layer; LVGL draws in ARGB8888, and whatever is

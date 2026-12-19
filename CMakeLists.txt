@@ -37,6 +37,7 @@ add_executable(tvf
     src/player/player.c
     src/player/hls.c
     src/player/ts.c
+    src/player/tsmux.c
     src/player/flac_pcm.c
     src/player/mpa_pcm.c
     src/player/smp_api.cpp
