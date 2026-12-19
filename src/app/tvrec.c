@@ -95,10 +95,25 @@ static int active_state(const cJSON *m) {
     return !strcmp(s, "scheduled") || !strcmp(s, "recording");
 }
 
-static entry *find_event(double ev) {
+/* the event an entry is for, also one of a regional variant; 0 = none known */
+static double entry_event(const cJSON *m) {
+    double ev = jnum(m, "eventId");
+    return ev > 0 ? ev : cfg.variant_event ? cfg.variant_event(m) : 0;
+}
+
+/* the timer of an event, with the variant it would be recorded with for this
+ * region (see tvrec_action): an event all regions share can have one for each */
+static entry *find_event(double ev, const char *region) {
+    char title[256];
+    uint32_t chid = 0;
+    const char *variant = NULL;
     if (ev <= 0) return NULL;
+    int known = cfg.event && cfg.same_variant &&
+                cfg.event((uint32_t) ev, region, title, sizeof(title), &chid, &variant);
     for (int i = 0; i < nents; i++)
-        if (jnum(ents[i].m, "eventId") == ev && active_state(ents[i].m)) return &ents[i];
+        if (entry_event(ents[i].m) == ev && active_state(ents[i].m) &&
+            (!known || cfg.same_variant(chid, jstr(ents[i].m, "variant"), variant)))
+            return &ents[i];
     return NULL;
 }
 
@@ -142,6 +157,9 @@ static void add_channel(cJSON *o, const cJSON *m) {
     uint32_t chid = (uint32_t) jnum(m, "channel");
     if (!(chid && cfg.channel && cfg.channel(chid, &num, name, sizeof(name), icon, sizeof(icon))))
         snprintf(name, sizeof(name), "%s", jstr(m, "channelName"));
+    const char *variant = jstr(m, "variant"); /* regional variant recorded */
+    size_t l = strlen(name);
+    if (variant[0]) snprintf(name + l, sizeof(name) - l, " \xC2\xB7 %s", variant);
     cJSON_AddStringToObject(o, "channelName", name);
     if (num) cJSON_AddNumberToObject(o, "channelNumber", num);
     else cJSON_AddNullToObject(o, "channelNumber");
@@ -217,13 +235,16 @@ static cJSON *timer_item(const cJSON *m) {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddNumberToObject(o, "timerId", jnum(m, "id"));
     cJSON_AddStringToObject(o, "id", jstr(m, "idStr"));
-    if (jnum(m, "eventId") > 0) cJSON_AddNumberToObject(o, "eventId", jnum(m, "eventId"));
+    double ev = entry_event(m);
+    if (ev > 0) cJSON_AddNumberToObject(o, "eventId", ev);
     else cJSON_AddNullToObject(o, "eventId");
     add_texts(o, m);
     add_channel(o, m);
     cJSON_AddNumberToObject(o, "start", jnum(m, "start"));
     cJSON_AddNumberToObject(o, "stop", jnum(m, "stop"));
     cJSON_AddStringToObject(o, "state", jstr(m, "state"));
+    /* the region it records ("" = the default): actions on it are for that one */
+    cJSON_AddStringToObject(o, "variant", jstr(m, "variant"));
     const char *ar = jstr(m, "autorecId");
     const series *se = ar[0] ? find_series(ar) : NULL;
     if (ar[0]) cJSON_AddStringToObject(o, "autorecId", ar);
@@ -395,23 +416,23 @@ static void regex_exact(const char *t, char *out, size_t n) {
 }
 
 void tvrec_action(const char *action, uint32_t ev, uint32_t timer, const char *autorec, int channel,
-                  void (*done)(void *user, int ok, const char *err), void *user) {
+                  const char *region, void (*done)(void *user, int ok, const char *err), void *user) {
     const char *method = NULL;
     cJSON *args = cJSON_CreateObject();
     const char *err = NULL;
     if (!strcmp(action, "record")) {
         if (!ev) err = "no event";
-        else if (find_event(ev)) { /* already scheduled */
+        else if (find_event(ev, region)) {
             cJSON_Delete(args);
             timer_result(action, 1, NULL, channel, done, user);
             return;
         } else {
             method = "addDvrEntry";
-            cJSON_AddNumberToObject(args, "eventId", ev);
+            if (!cfg.record_args || !cfg.record_args(ev, region, args)) cJSON_AddNumberToObject(args, "eventId", ev);
         }
     } else if (!strcmp(action, "cancel")) {
         entry *e = timer ? find_id(timer) : NULL;
-        if (!e) e = find_event(ev);
+        if (!e) e = find_event(ev, region);
         if (!e) err = "timer not found";
         else {
             method = !strcmp(jstr(e->m, "state"), "recording") ? "stopDvrEntry" : "cancelDvrEntry";
@@ -420,7 +441,8 @@ void tvrec_action(const char *action, uint32_t ev, uint32_t timer, const char *a
     } else if (!strcmp(action, "recordSeries")) {
         char title[256], re[600];
         uint32_t chid = 0;
-        if (!ev || !cfg.event || !cfg.event(ev, title, sizeof(title), &chid) || !title[0])
+        const char *variant = NULL;
+        if (!ev || !cfg.event || !cfg.event(ev, region, title, sizeof(title), &chid, &variant) || !title[0])
             err = "event not found";
         else {
             regex_exact(title, re, sizeof(re));
@@ -428,6 +450,7 @@ void tvrec_action(const char *action, uint32_t ev, uint32_t timer, const char *a
             cJSON_AddStringToObject(args, "title", re);
             cJSON_AddStringToObject(args, "name", title);
             cJSON_AddNumberToObject(args, "channelId", chid);
+            if (variant) cJSON_AddStringToObject(args, "variant", variant);
             cJSON_AddNumberToObject(args, "fulltext", 0);
             cJSON_AddStringToObject(args, "comment", "Created by TVF");
         }
@@ -583,7 +606,7 @@ cJSON *tvrec_recording(uint32_t num) {
 }
 
 int tvrec_timer_of_event(uint32_t event, uint32_t *timer, char *autorec, size_t n, int *recording) {
-    entry *e = find_event(event);
+    entry *e = find_event(event, NULL);
     if (!e) return 0;
     if (timer) *timer = e->id;
     if (autorec) snprintf(autorec, n, "%s", jstr(e->m, "autorecId"));

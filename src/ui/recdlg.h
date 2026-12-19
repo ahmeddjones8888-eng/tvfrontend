@@ -10,14 +10,14 @@
 #include "cJSON.h"
 
 typedef struct {
-    void (*request)(int channel);
+    void (*request)(int channel, const char *region); /* region: regional variant, NULL = the one chosen */
     /* action: record | cancel | recordSeries | cancelSeries; b = programme
      * from channelSchedule (id, timerId, autorecId) */
-    void (*action)(const char *action, const cJSON *b, int channel);
+    void (*action)(const char *action, const cJSON *b, int channel, const char *region);
 } recdlg_actions;
 
 void recdlg_init(const recdlg_actions *a);
-void recdlg_open(int channel, double focus_event_id); /* focus 0 = current programme */
+void recdlg_open(int channel, const char *region, double focus_event_id); /* focus 0 = current programme */
 void recdlg_close(void);
 int recdlg_visible(void);
 

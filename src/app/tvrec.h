@@ -35,8 +35,16 @@ typedef struct {
     tvrec_actions act;
     /* HTSP channel -> number, name, logo URL; 0 = unknown */
     int (*channel)(uint32_t chid, int *num, char *name, size_t nn, char *icon, size_t ni);
-    /* event -> title and HTSP channel; 0 = unknown */
-    int (*event)(uint32_t id, char *title, size_t n, uint32_t *chid);
+    /* event -> title, HTSP channel and the regional variant to record it with
+     * (NULL = the default). region: the one asked for, "" = the default, NULL =
+     * the one chosen for the channel on this TV; 0 = unknown */
+    int (*event)(uint32_t id, const char *region, char *title, size_t n, uint32_t *chid, const char **variant);
+    /* the arguments of addDvrEntry for an event (region as above); 0 = unknown */
+    int (*record_args)(uint32_t id, const char *region, cJSON *args);
+    /* the event of a regional variant that a dvrEntry without an eventId is for; 0 = none */
+    uint32_t (*variant_event)(const cJSON *entry);
+    /* the same variant of the channel ("" or NULL = its default) */
+    int (*same_variant)(uint32_t chid, const char *a, const char *b);
     void (*schedule)(int num); /* resend the channel's schedule (timer markers) */
     char host[64];
     int http_port;
@@ -68,9 +76,11 @@ int tvrec_play_uuid(const char *uuid, int from_start);
 
 /* timer action (record, cancel, recordSeries, cancelSeries) for event event,
  * timer timer or series autorec; the result arrives via done (possibly immediately),
- * without done via act.timer_result. channel > 0: resend its schedule */
+ * without done via act.timer_result. channel > 0: resend its schedule.
+ * region: the regional variant an event that all regions share is meant for,
+ * "" = the default one, NULL = the one chosen for the channel on this TV */
 void tvrec_action(const char *action, uint32_t event, uint32_t timer, const char *autorec, int channel,
-                  void (*done)(void *user, int ok, const char *err), void *user);
+                  const char *region, void (*done)(void *user, int ok, const char *err), void *user);
 /* play a recording by HTSP ID (act.play): 0 = unknown */
 int tvrec_play(uint32_t num, int from_start);
 

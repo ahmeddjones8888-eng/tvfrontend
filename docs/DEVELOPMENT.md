@@ -19,6 +19,14 @@ installation and usage are in the [README](../README.md).
 * Channel banner: number, name, logo, now/next with progress, clock, video/audio track info
 * Channel list/EPG: now/next and 3-hour grid, all groups, group selection
 * Audio track selection (remembered per channel) and subtitles (teletext 777, DVB) via yellow
+* Regional variants of a channel (tvheadend-ng: `variants`, `variant` = the default of tvh and
+  `variantEventsUpdated` of the channel): "Region" in the yellow menu, remembered per channel
+  (`variant.<number>`), sent as `variant` with the subscription. tvh sends the programmes that differ
+  from the default once (`getVariantEvents`); `tvsrc.c` builds the schedule of the region chosen from
+  them and marks the regional programmes in the guide; the info window lists what the other regions
+  show. OK long on such a channel in the guide shows a row for each region below it (`tvsrc_regions`),
+  what all of them have dimmed; OK on a row switches to the region, OK long records from it. Recordings and series carry the region. If tvh cannot deliver it, it sends another one and
+  names it at the start (`sourceinfo.variant`), TVF shows a hint
 * Recording dialog (REC, Info/REC in the EPG): record/cancel, series
 * Recordings (green): folders, scheduled, resume; recordings, timers and resume
   positions directly from tvh via HTSP (`tvrec.c`, positions as tvh `playposition`;
@@ -139,14 +147,14 @@ Two key layouts can be chosen in the settings ("Key layout"); the table shows
 |---|---|---|---|
 | CH+ / CH− | Channel ± | Group ± | Live TV, channel ± |
 | Digits | Channel number (2 s), 0 = previous channel | – | Channel number |
-| OK | Short: banner, with the banner visible/in timeshift pause/resume; long (0.6 s): programme info window | Switch to channel | Pause/resume |
+| OK | Short: banner, with the banner visible/in timeshift pause/resume; long (0.6 s): programme info window | Switch to channel; long: recording dialog, on a channel with regions show/hide them | Pause/resume |
 | ↑ / ↓ | Channel list | Select | +5 / −5 min |
 | ← / → | Timeshift −30 s / in timeshift +30 s (live at the end) | Page | −10 / +30 s |
 | Back | In timeshift: back to live, otherwise dismiss input/banner, otherwise channel list | Close | Recording list |
 | Wheel | Channel ±1, in timeshift ±30 s | Up/down | ±30 s |
 | Red | HbbTV | −2 h | – |
 | Green | Short: recordings, long: settings | +2 h | – |
-| Yellow | Audio track / subtitles | Grid ↔ now/next | Audio track |
+| Yellow | Audio track / subtitles / region | Grid ↔ now/next | Audio track |
 | Blue | Teletext | Groups | – |
 | REC | Recording dialog | Recording dialog | – |
 | Stop | Quit app | – | Recording list |

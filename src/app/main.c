@@ -127,6 +127,8 @@ typedef struct {
     uint32_t retry_at; /* broken live stream: new attempt */
     int retries;
     char chname[64];      /* name of the current channel (for hints) */
+    char variant[64];     /* regional variant chosen for it, "" = the default or none */
+    int variant_told;     /* tvh sends another one: said so */
     char icon[512];       /* logo URL of the current channel (info window) */
     char retry_text[160]; /* own hint for the retry, "" = none */
     int stalled;          /* retry because of a frozen picture (data kept coming) */
@@ -364,13 +366,44 @@ static int aoff_key(int key) {
 /* Yellow selection: first the audio tracks (from two on) and the sound offset,
  * then "Subtitles off" and the channel's subtitles (like audio.openMenu of the
  * HTML5 app) */
+#define VARIANTS_MAX (CHOICE_MAX - 1)
+
+/* Regional variants of the channel (tvheadend-ng; ORF 2, the German third
+ * programmes): a list of their own, opened from the yellow selection. First
+ * the default of tvh, then each by name; remembered for the channel */
+static void on_variant_pick(void *user, int i) {
+    (void) user;
+    const char *names[VARIANTS_MAX], *def;
+    int chosen, n = tvsrc_variants(app.channel, names, VARIANTS_MAX, &def, &chosen);
+    if (i < 0 || i > n || i == chosen + 1) return;
+    tvsrc_set_variant(app.channel, i ? names[i - 1] : NULL);
+}
+
+static void variant_default_label(const char *def, char *out, size_t n) { snprintf(out, n, _("Default (%s)"), def); }
+
+static void open_variants(void) {
+    const char *names[VARIANTS_MAX], *def, *lp[VARIANTS_MAX + 1];
+    int chosen, n = tvsrc_variants(app.channel, names, VARIANTS_MAX, &def, &chosen);
+    if (!n) return;
+    char l[96];
+    variant_default_label(def, l, sizeof(l));
+    lp[0] = l;
+    for (int i = 0; i < n; i++) lp[i + 1] = names[i];
+    choice_open(_("Region"), lp, n + 1, chosen + 1, chosen + 1, on_variant_pick, NULL);
+}
+
 static subs_option menu_subs[SUBS_MAX];
+static int menu_variant_idx = -1;
 static int menu_nsubs, menu_naudio_shown, menu_offset_idx = -1, menu_aoff_idx = -1, menu_subs_base;
 
 static void on_audio_pick(void *user, int i) {
     (void) user;
     if (i == menu_offset_idx) {
         subs_adjust_start();
+        return;
+    }
+    if (i == menu_variant_idx) {
+        open_variants();
         return;
     }
     if (i == menu_aoff_idx) {
@@ -460,13 +493,16 @@ static void open_audio_menu(void) {
     app.menu_ntracks = player_audio_tracks(app.pl, app.menu_tracks, PLAYER_MAX_TRACKS, &app.menu_cur);
     int cur_sub = -1;
     menu_nsubs = recplay_active() ? 0 : subs_options(menu_subs, SUBS_MAX, &cur_sub);
-    if (!app.menu_ntracks && !menu_nsubs) {
+    const char *vn[VARIANTS_MAX], *vdef = NULL;
+    int vchosen = -1;
+    int nvar = recplay_active() || app.svc_mode ? 0 : tvsrc_variants(app.channel, vn, VARIANTS_MAX, &vdef, &vchosen);
+    if (!app.menu_ntracks && !menu_nsubs && !nvar) {
         osd_message(_("No audio tracks"), 3000, 0);
         return;
     }
-    char labels[PLAYER_MAX_TRACKS + SUBS_MAX + 2][96];
-    const char *lp[PLAYER_MAX_TRACKS + SUBS_MAX + 2];
-    int marks[PLAYER_MAX_TRACKS + SUBS_MAX + 2] = {0};
+    char labels[PLAYER_MAX_TRACKS + SUBS_MAX + 3][96];
+    const char *lp[PLAYER_MAX_TRACKS + SUBS_MAX + 3];
+    int marks[PLAYER_MAX_TRACKS + SUBS_MAX + 3] = {0};
     int n = 0;
     menu_naudio_shown = app.menu_ntracks > 1 ? app.menu_ntracks : 0;
     for (int i = 0; i < menu_naudio_shown; i++, n++) {
@@ -496,11 +532,19 @@ static void open_audio_menu(void) {
             menu_offset_idx = n++;
         }
     }
+    menu_variant_idx = -1;
+    if (nvar) {
+        char d[96];
+        variant_default_label(vdef, d, sizeof(d));
+        snprintf(labels[n], sizeof(labels[n]), _("Region: %s"), vchosen >= 0 ? vn[vchosen] : d);
+        menu_variant_idx = n++;
+    }
     for (int i = 0; i < n; i++) lp[i] = labels[i];
     osd_hide();
     int sel = menu_naudio_shown && app.menu_cur >= 0 ? app.menu_cur : 0;
-    choice_open_multi(app.menu_ntracks ? (menu_nsubs ? _("Audio / subtitles") : _("Audio track")) : _("Subtitles"), lp, n,
-                      marks, sel, on_audio_pick, NULL);
+    const char *title = app.menu_ntracks ? (menu_nsubs ? _("Audio / subtitles") : _("Audio track"))
+                                         : menu_nsubs ? _("Subtitles") : _("Region");
+    choice_open_multi(title, lp, n, marks, sel, on_audio_pick, NULL);
 }
 
 /* ---------------- Hint while the live stream is not running ---------------- */
@@ -946,6 +990,14 @@ static void reception_tick(void) {
     tvhstat_info ti;
     int changed = tvhstat_get(&ti);
     if (changed) show_reception(&ti);
+    /* the region chosen cannot be had (its transponder, no free tuner): tvh sends another one */
+    if (changed && ti.variant[0] && app.variant[0] && !strcmp(ti.variant_asked, app.variant) &&
+        strcmp(ti.variant, app.variant) && !app.variant_told) {
+        char t[192];
+        snprintf(t, sizeof(t), _("%s is not available, this is %s"), app.variant, ti.variant);
+        osd_message(t, 6000, 0);
+        app.variant_told = 1;
+    }
     /* info window: with the reception, and once a second (the DVB ids of the PMT lookup come later) */
     static uint32_t info_at;
     if (info_visible() && (changed || SDL_GetTicks() - info_at >= 1000)) {
@@ -972,13 +1024,19 @@ static void on_play(const tvsrc_play_info *p) {
         app.nn_requested = 0;
         return;
     }
-    if (ch != app.channel) hbbweb_close("channel change"); /* also a preloaded app */
-    if (ch != app.channel) app.hbb_auto_done = app.hbb_ait_late = 0;
-    if (ch != app.channel || !app.hbb_pre_at) app.hbb_pre_at = SDL_GetTicks() + HBB_PRELOAD_MS;
+    /* (another region of the channel is another service, with its own app) */
+    int other_service = ch != app.channel || strcmp(p->variant, app.variant);
+    if (other_service) hbbweb_close("channel change"); /* also a preloaded app */
+    if (other_service) app.hbb_auto_done = app.hbb_ait_late = 0;
+    if (other_service || !app.hbb_pre_at) app.hbb_pre_at = SDL_GetTicks() + HBB_PRELOAD_MS;
     if (ch != app.channel) info_close(); /* was showing the old channel */
+    if (ch != app.channel || strcmp(p->variant, app.variant)) app.variant_told = 0;
     app.channel = ch;
     snprintf(app.url, sizeof(app.url), "%s", url);
     snprintf(app.chname, sizeof(app.chname), "%s", name);
+    snprintf(app.variant, sizeof(app.variant), "%s", p->variant);
+    char label[160]; /* for the banner: with the region chosen */
+    snprintf(label, sizeof(label), "%s%s%s", name, app.variant[0] ? " \xC2\xB7 " : "", app.variant);
     /* new channel: retries of the old one, including the hint, are over */
     app.retries = 0;
     app.retry_at = 0;
@@ -996,7 +1054,7 @@ static void on_play(const tvsrc_play_info *p) {
     app.now_stop = now->stop;
     app.nn_requested = 0;
     epg_close();
-    osd_set_channel(ch, name, p->icon);
+    osd_set_channel(ch, label, p->icon);
     snprintf(app.icon, sizeof(app.icon), "%s", p->icon ? p->icon : "");
     osd_set_nownext(now, next);
     osd_show(OSD_ZAP_MS);
@@ -1095,7 +1153,7 @@ static void app_play_service(const char *id, const char *name) {
     p.channel = 0;
     p.name = name;
     p.url = url;
-    p.icon = "";
+    p.icon = p.variant = "";
     app.channel = -1; /* (on_play: a new service is a new "channel" - HbbTV, info) */
     on_play(&p);
     app.svc_mode = 1;
@@ -1155,24 +1213,36 @@ static void tune(int channel) {
     if (!tune_is_noop(channel)) tvsrc_tune(channel);
 }
 
-static void epg_tune(int channel) { tune(channel); }
+/* region: that of a row of the unfolded channel, chosen with it */
+static void epg_tune(int channel, const char *region) {
+    const char *names[VARIANTS_MAX], *def;
+    int chosen, n = region ? tvsrc_variants(channel, names, VARIANTS_MAX, &def, &chosen) : 0;
+    if (n && strcmp(region, chosen >= 0 ? names[chosen] : def) != 0) {
+        int on = channel == tvsrc_channel(); /* then it plays by that already */
+        tvsrc_set_variant(channel, strcmp(region, def) ? region : NULL);
+        if (on) return;
+    }
+    tune(channel);
+}
 
-static void epg_record(int channel, double event_id) { recdlg_open(channel, event_id); }
+static void epg_record(int channel, const char *region, double event_id) { recdlg_open(channel, region, event_id); }
+
+static cJSON *epg_regions(int channel, long start, long duration) { return tvsrc_regions(channel, start, duration); }
 
 /* ---------------- Recording dialog ---------------- */
 
-static void rd_request(int channel) { tvsrc_schedule(channel); }
+static void rd_request(int channel, const char *region) { tvsrc_schedule(channel, region); }
 
 /* timer action for an event (EPG/schedule: id = event) or a
  * timer (recordings: eventId, timerId, autorecId); result: app_timer_result */
-static void rd_action(const char *action, const cJSON *b, int channel) {
+static void rd_action(const char *action, const cJSON *b, int channel, const char *region) {
     const cJSON *ev = cJSON_GetObjectItemCaseSensitive(b, "eventId");
     if (!cJSON_IsNumber(ev)) ev = cJSON_GetObjectItemCaseSensitive(b, "id");
     uint32_t event = cJSON_IsNumber(ev) ? (uint32_t) ev->valuedouble : 0;
     uint32_t timer = (uint32_t) jnum(b, "timerId");
     mt_log("[app] Timer: %s event %u timer %u series %s channel %d", action, event, timer, jstr(b, "autorecId"),
            channel);
-    tvrec_action(action, event, timer, jstr(b, "autorecId"), channel, NULL, NULL);
+    tvrec_action(action, event, timer, jstr(b, "autorecId"), channel, region, NULL, NULL);
 }
 
 /* ---------------- Recordings ---------------- */
@@ -1180,6 +1250,13 @@ static void rd_action(const char *action, const cJSON *b, int channel) {
 static void rb_request(void) {
     tvrec_request_list(0);
     tvrec_request_list(1);
+}
+
+/* (a timer of the list is for the region it records, "" = the default one, not
+ * for the one chosen for the channel now) */
+static void rb_action(const char *action, const cJSON *b, int channel) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(b, "variant");
+    rd_action(action, b, channel, cJSON_IsString(v) ? v->valuestring : NULL);
 }
 
 static void rb_play(const char *id, int from_start) { tvrec_play_uuid(id, from_start); }
@@ -1290,12 +1367,20 @@ static void info_from_tvsrc(const tvsrc_event *e, info_event *o) {
     if (e->year) META("%u", e->year);
     if (e->age) META(_("%u+"), e->age);
     if (e->stop > e->start) META("%ld min", (long) ((e->stop - e->start + 30) / 60));
+    if (e->regional) META("%s", _("Regional"));
 #undef META
     /* short text before the long text if tvh has both and it is not already the
      * subtitle (DVB EIT of the private channels: short text = subtitle) */
     if (e->summary[0] && e->text[0] && strcmp(e->summary, e->subtitle))
         snprintf(o->text, sizeof(o->text), "%s\n\n%s", e->summary, e->text);
     else snprintf(o->text, sizeof(o->text), "%s", e->text[0] ? e->text : e->summary);
+    char other[1500];
+    if (e->regional && tvsrc_other_regions(e->id, other, sizeof(other))) {
+        size_t l = strlen(o->text);
+        if (l + strlen(other) + 64 > sizeof(o->text)) l = sizeof(o->text) - strlen(other) - 64;
+        while (l && (o->text[l] & 0xC0) == 0x80) l--; /* (not within a character) */
+        snprintf(o->text + l, sizeof(o->text) - l, "%s%s\n%s", l ? "\n\n" : "", _("In other regions:"), other);
+    }
     snprintf(o->image, sizeof(o->image), "%s", e->image);
 }
 
@@ -1303,7 +1388,7 @@ static void open_info(void) {
     info_data d;
     memset(&d, 0, sizeof(d));
     d.number = app.channel;
-    snprintf(d.channel, sizeof(d.channel), "%s", app.chname);
+    snprintf(d.channel, sizeof(d.channel), "%s%s%s", app.chname, app.variant[0] ? " \xC2\xB7 " : "", app.variant);
     snprintf(d.logo, sizeof(d.logo), "%s", app.icon);
     tvsrc_event e;
     if (tvsrc_event_info(app.channel, 0, &e)) {
@@ -1342,7 +1427,7 @@ static void on_key(int key) {
         if (key == KEY_RECORD) { /* record the event shown */
             uint32_t id = info_event_id();
             info_close();
-            recdlg_open(app.channel, id);
+            recdlg_open(app.channel, NULL, id);
             return;
         }
         if (info_key(key)) return;
@@ -1440,7 +1525,7 @@ static void on_key(int key) {
         if (app.svc_mode)
             osd_message(_("A service without a channel cannot be recorded - make it a channel (Green in the service list)"),
                         5000, 0);
-        else recdlg_open(app.channel, 0);
+        else recdlg_open(app.channel, NULL, 0);
         break;
     case KEY_STOP: /* like the HTML5 app: in timeshift back to live, otherwise quit */
         if (tshift_active()) {
@@ -1660,7 +1745,7 @@ static int live_ok(void) {
 }
 
 /* OK in the channel list (no dialog over it): short switches, long opens
- * the recording dialog - the Magic Remote has no INFO or REC key for apps */
+ * the recording dialog (a channel with regions: shows them) - the Magic Remote has no INFO or REC key for apps */
 static int list_ok(void) { return epg_visible() && !choice_visible() && !recdlg_visible() && !app.pointer; }
 
 /* Blue in the channel or service list: short the group selection, long
@@ -1824,11 +1909,11 @@ static void color_long(int key) {
     app.key_to_tvf = 0;
 }
 
-/* OK long: in the channel list the recording dialog for the row (where
+/* OK long: in the channel list the regions or the recording dialog for the row (where
  * that is not possible, like OK), otherwise the info window */
 static void ok_long(void) {
     if (epg_visible()) {
-        if (!epg_record_selected()) on_key(KEY_OK);
+        if (!epg_ok_long()) on_key(KEY_OK);
         return;
     }
     open_info();
@@ -2789,13 +2874,13 @@ int main(int argc, char *argv[]) {
     subs_init(&sa); /* lies below banner and menus */
     osd_init();
     info_init(); /* above the banner */
-    epg_actions ea = {epg_request, epg_tune, epg_record};
+    epg_actions ea = {epg_request, epg_tune, epg_record, epg_regions};
     epg_init(&ea);
     svclist_actions sla = {svl_sources, svl_services, svl_bouquets, app_play_service, svl_add_channel};
     svclist_init(&sla);
     recdlg_actions ra = {rd_request, rd_action};
     recdlg_init(&ra);
-    recbrowser_actions rba = {rb_request, rb_play, rd_action, rb_closed};
+    recbrowser_actions rba = {rb_request, rb_play, rb_action, rb_closed};
     recbrowser_init(&rba);
     recplay_actions rpa = {rp_exited};
     recplay_init(app.pl, &rpa);

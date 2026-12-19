@@ -4,7 +4,9 @@
  * 10 rows per page, Up/Down selects (at the page edge the page jumps),
  * Left/Right pages, CH+/- jumps to the next/previous group,
  * Red/Green shift the time window by 2 h, Yellow switches the view,
- * Blue opens the group selection, OK switches channel.
+ * Blue opens the group selection, OK switches channel. OK long on a channel
+ * with regional variants shows a row for each below it (one channel at a time),
+ * with the programmes dimmed that all of them have.
  *
  * The rows are a fixed set of LVGL objects that are refilled when
  * paging; only the programme cells of the grid are created anew per page.
@@ -43,13 +45,14 @@
 typedef struct {
     char id[64];
     char label[128];
-    int start;
+    int start, start0; /* row it starts at, and without the rows of the regions */
 } grp;
 
 static epg_actions act;
 static cJSON *g_msg;
 static const cJSON **g_ch; /* row -> channel object {id,name,icon,broadcasts} */
 static int g_nch;
+static cJSON *g_reg; /* the regions shown: [{id, region, chosen, broadcasts}] */
 static grp *g_grp;
 static int g_ngrp;
 static int g_cur_ch;
@@ -58,15 +61,17 @@ static int g_cur_ch;
 
 static int vis, sel, scroll, view_grid, keep_sel, popup, popup_idx;
 static long win_start;
+static int exp_id, exp_row = -1; /* channel whose regions are shown (0 = none), its row */
+static char exp_grp[64];         /* ... in this group */
 static char last_group[64];
 static uint32_t last_tick;
 
 /* ---------------- Objects ---------------- */
 
-#define NSPAN 6 /* marker, title, -, subtitle, -, synopsis */
+#define NSPAN 7 /* marker, title, -, subtitle, -, synopsis; first of all: regional */
 
 typedef struct {
-    lv_obj_t *obj, *glabel, *icon, *num, *name;
+    lv_obj_t *obj, *glabel, *icon, *num, *name, *regions;
     lv_obj_t *nn, *now_time, *now_title, *now_bar, *next_time, *next_title;
     lv_span_t *now_sp[NSPAN], *next_sp[NSPAN];
     lv_obj_t *grid;
@@ -74,7 +79,7 @@ typedef struct {
     double now_id, next_id; /* programmes of the Now/Next lines (pointer) */
 } row_ui;
 
-static lv_obj_t *root, *hdr_group, *ruler, *ruler_lbl[MARKS], *now_line, *view_hint, *body, *body_msg;
+static lv_obj_t *root, *hdr_group, *ruler, *ruler_lbl[MARKS], *now_line, *view_hint, *long_hint, *body, *body_msg;
 static lv_obj_t *pop, *pop_list;
 static row_ui rows[ROWS];
 
@@ -102,6 +107,11 @@ static void jid(const cJSON *o, const char *k, char *out, size_t n) {
 
 static int ch_id(int row) { return (int) jnum(g_ch[row], "id"); }
 
+/* name of the region if the row is one, otherwise "" */
+static const char *row_region(int row) { return jstr(g_ch[row], "region"); }
+
+static int has_regions(int row) { return jnum(g_ch[row], "regions") > 0; }
+
 /* ---------------- Groups and rows ---------------- */
 
 static int group_at(int row) {
@@ -128,6 +138,45 @@ static int find_row(int id, const char *group) {
     return first;
 }
 
+/* the rows: the channels of g_msg, below the one unfolded its regions */
+static void build_rows(void) {
+    const cJSON *chs = jget(g_msg, "channels"), *c;
+    int n = cJSON_GetArraySize(chs), want = -1, i = 0;
+    for (int g = 0; g < g_ngrp; g++) g_grp[g].start = g_grp[g].start0;
+    cJSON_Delete(g_reg);
+    g_reg = NULL;
+    exp_row = -1;
+    free(g_ch);
+    g_ch = NULL;
+    g_nch = 0;
+    if (exp_id) {
+        int end = n;
+        for (int g = 0; g < g_ngrp; g++) {
+            if (strcmp(g_grp[g].id, exp_grp) != 0) continue;
+            i = g_grp[g].start0;
+            if (g + 1 < g_ngrp) end = g_grp[g + 1].start0;
+        }
+        c = cJSON_GetArrayItem(chs, i);
+        for (; c && i < end && want < 0; i++, c = c->next)
+            if ((int) jnum(c, "id") == exp_id && jnum(c, "regions") > 0) want = i;
+        if (want >= 0 && act.regions) g_reg = act.regions(exp_id, (long) jnum(g_msg, "start"), WIN_DUR);
+        if (!g_reg) exp_id = 0;
+    }
+    int nreg = cJSON_GetArraySize(g_reg);
+    g_ch = n ? calloc((size_t) (n + nreg), sizeof(*g_ch)) : NULL;
+    if (!g_ch) return;
+    i = 0;
+    cJSON_ArrayForEach(c, chs) {
+        g_ch[g_nch++] = c;
+        if (!g_reg || i++ != want) continue;
+        exp_row = g_nch - 1;
+        const cJSON *r;
+        cJSON_ArrayForEach(r, g_reg) g_ch[g_nch++] = r;
+        for (int g = 0; g < g_ngrp; g++)
+            if (g_grp[g].start0 > want) g_grp[g].start += nreg;
+    }
+}
+
 static void clamp_scroll(void) {
     int max = g_nch - ROWS;
     if (max < 0) max = 0;
@@ -140,6 +189,9 @@ static void clamp_scroll(void) {
 static void free_data(void) {
     cJSON_Delete(g_msg);
     g_msg = NULL;
+    cJSON_Delete(g_reg);
+    g_reg = NULL;
+    exp_row = -1;
     free(g_ch);
     g_ch = NULL;
     g_nch = 0;
@@ -189,38 +241,39 @@ static lv_obj_t *desc_create(lv_obj_t *parent, int px, int w, lv_span_t **sp) {
     lv_spangroup_set_overflow(g, LV_SPAN_OVERFLOW_ELLIPSIS);
     lv_spangroup_set_max_lines(g, 1);
     for (int i = 0; i < NSPAN; i++) sp[i] = lv_spangroup_add_span(g);
-    span_style(sp[0], UI_RED, LV_OPA_COVER);
-    span_style(sp[1], UI_TEXT, LV_OPA_COVER);
-    span_style(sp[2], UI_TEXT, OPA(0.4));
-    span_style(sp[3], UI_TEXT, LV_OPA_COVER);
-    span_style(sp[4], UI_TEXT, OPA(0.4));
-    span_style(sp[5], UI_TEXT, OPA(0.6));
+    span_style(sp[0], UI_HINT_BLUE, LV_OPA_COVER);
+    span_style(sp[1], UI_RED, LV_OPA_COVER);
+    span_style(sp[2], UI_TEXT, LV_OPA_COVER);
+    span_style(sp[3], UI_TEXT, OPA(0.4));
+    span_style(sp[4], UI_TEXT, LV_OPA_COVER);
+    span_style(sp[5], UI_TEXT, OPA(0.4));
+    span_style(sp[6], UI_TEXT, OPA(0.6));
     return g;
 }
 
 static void desc_set(lv_obj_t *g, lv_span_t **sp, const cJSON *b, const char *empty) {
     static char sub[512], plot[PLOT_MAX + 8], title[512];
     if (!b) {
-        lv_span_set_text(sp[0], "");
-        lv_span_set_text(sp[1], empty);
-        for (int i = 2; i < NSPAN; i++) lv_span_set_text(sp[i], "");
+        for (int i = 0; i < NSPAN; i++) lv_span_set_text(sp[i], i == 2 ? empty : "");
         lv_spangroup_refresh(g);
         return;
     }
     const char *rec = jstr(b, "rec");
     int series = cJSON_IsTrue(jget(b, "series"));
-    lv_span_set_text(sp[0], *rec ? (series ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ") : "");
+    /* the regional variants of the channel differ here */
+    lv_span_set_text(sp[0], cJSON_IsTrue(jget(b, "regional")) ? LV_SYMBOL_GPS " " : "");
+    lv_span_set_text(sp[1], *rec ? (series ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ") : "");
     ui_oneline(title, sizeof(title), jstr(b, "title"), sizeof(title) - 1);
     ui_oneline(sub, sizeof(sub), jstr(b, "subtitle"), sizeof(sub) - 1);
     ui_oneline(plot, sizeof(plot), jstr(b, "plot"), PLOT_MAX);
     /* leave out repetitions (subtitle = title, synopsis = subtitle) */
     if (!strcmp(sub, title)) sub[0] = 0;
     if (!strcmp(plot, title) || (*sub && !strcmp(plot, sub))) plot[0] = 0;
-    lv_span_set_text(sp[1], title);
-    lv_span_set_text(sp[2], *sub ? " \xE2\x80\x94 " : "");
-    lv_span_set_text(sp[3], sub);
-    lv_span_set_text(sp[4], *plot ? " \xE2\x80\x94 " : "");
-    lv_span_set_text(sp[5], plot);
+    lv_span_set_text(sp[2], title);
+    lv_span_set_text(sp[3], *sub ? " \xE2\x80\x94 " : "");
+    lv_span_set_text(sp[4], sub);
+    lv_span_set_text(sp[5], *plot ? " \xE2\x80\x94 " : "");
+    lv_span_set_text(sp[6], plot);
     lv_spangroup_refresh(g);
 }
 
@@ -262,6 +315,10 @@ static void build_row(row_ui *u, int i) {
     lv_obj_set_width(u->name, INFO_W - 12 - 156);
     ui_label_dots(u->name);
     lv_obj_align(u->name, LV_ALIGN_LEFT_MID, 156, 0);
+
+    u->regions = ui_label(u->obj, 16, 0, UI_HINT_BLUE); /* "9 regions" */
+    lv_obj_set_pos(u->regions, 156, ROW_H - 6 - line_h(16));
+    lv_obj_add_flag(u->regions, LV_OBJ_FLAG_HIDDEN);
 
     u->glabel = ui_label(u->obj, 15, 1, UI_BLUE);
     lv_obj_set_style_text_letter_space(u->glabel, 1, 0);
@@ -382,7 +439,7 @@ void epg_init(const epg_actions *a) {
     hint_sym(foot, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, _("Page"));
     hint(foot, _("CH+/- group"), UI_TEXT);
     hint(foot, _("OK switch"), UI_TEXT);
-    hint(foot, _("OK long: record"), UI_TEXT);
+    long_hint = hint(foot, _("OK long: record"), UI_TEXT);
 
     /* group selection */
     pop = ui_box(root, 0x141414, OPA(0.97), 8);
@@ -431,6 +488,9 @@ static void fmt_range(long a, long b, char *out, size_t n) {
     snprintf(out, n, "%s - %s", x, y);
 }
 
+/* row of a region: what all regions have is dimmed */
+static int dimmed(const cJSON *ch, const cJSON *b) { return *jstr(ch, "region") && b && !cJSON_IsTrue(jget(b, "regional")); }
+
 static void fill_nownext(row_ui *u, const cJSON *ch, long now) {
     const cJSON *nowb = NULL, *nextb = NULL, *b;
     cJSON_ArrayForEach(b, jget(ch, "broadcasts")) {
@@ -452,7 +512,7 @@ static void fill_nownext(row_ui *u, const cJSON *ch, long now) {
         lv_obj_add_flag(u->now_bar, LV_OBJ_FLAG_HIDDEN);
     }
     desc_set(u->now_title, u->now_sp, nowb, _("No data"));
-    lv_obj_set_style_opa(u->now_title, nowb ? LV_OPA_COVER : OPA(0.3), 0);
+    lv_obj_set_style_opa(u->now_title, !nowb ? OPA(0.3) : dimmed(ch, nowb) ? OPA(0.35) : LV_OPA_COVER, 0);
     if (nextb) {
         fmt_range((long) jnum(nextb, "start"), (long) jnum(nextb, "stop"), r, sizeof(r));
         lv_label_set_text(u->next_time, r);
@@ -460,7 +520,7 @@ static void fill_nownext(row_ui *u, const cJSON *ch, long now) {
         lv_label_set_text(u->next_time, "");
     }
     desc_set(u->next_title, u->next_sp, nextb, _("No data"));
-    lv_obj_set_style_opa(u->next_title, nextb ? OPA(0.5) : OPA(0.15), 0);
+    lv_obj_set_style_opa(u->next_title, !nextb ? OPA(0.15) : dimmed(ch, nextb) ? OPA(0.2) : OPA(0.5), 0);
 }
 
 static void fill_grid(row_ui *u, const cJSON *ch, long now, int selected) {
@@ -478,6 +538,7 @@ static void fill_grid(row_ui *u, const cJSON *ch, long now, int selected) {
         lv_obj_t *c = ui_box(u->grid, active ? UI_BLUE : 0xFFFFFF,
                              active ? (selected ? OPA(0.25) : OPA(0.12)) : OPA(0.06), 3);
         lv_obj_set_user_data(c, (void *) (intptr_t) (long) jnum(b, "id")); /* programme for the pointer */
+        if (dimmed(ch, b)) lv_obj_set_style_opa(c, OPA(0.35), 0);
         lv_obj_set_pos(c, x, 2);
         lv_obj_set_size(c, w, ROW_H - 4);
         lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
@@ -504,8 +565,9 @@ static void fill_grid(row_ui *u, const cJSON *ch, long now, int selected) {
     }
 }
 
-static void style_selected(row_ui *u, int selected) {
-    lv_obj_set_style_bg_opa(u->obj, selected ? OPA(0.25) : LV_OPA_TRANSP, 0);
+static void style_selected(row_ui *u, int row) {
+    int selected = row == sel;
+    lv_obj_set_style_bg_opa(u->obj, selected ? OPA(0.25) : *row_region(row) ? OPA(0.07) : LV_OPA_TRANSP, 0);
     lv_obj_set_style_outline_width(u->obj, selected ? 2 : 0, 0);
 }
 
@@ -533,7 +595,7 @@ static void fill_row(int i) {
         lv_obj_add_flag(u->glabel, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_border_width(u->obj, 0, 0);
     }
-    style_selected(u, selected);
+    style_selected(u, r);
 
     const char *icon = jstr(ch, "icon");
     if (strcmp(icon, u->icon_url) != 0) {
@@ -542,9 +604,27 @@ static void fill_row(int i) {
         ui_image_fetch(u->icon_url, on_icon, u);
     }
     int id = (int) jnum(ch, "id");
-    lv_label_set_text_fmt(u->num, "%d", id);
-    lv_label_set_text(u->name, jstr(ch, "name"));
-    lv_obj_set_style_text_color(u->name, lv_color_hex(id == g_cur_ch ? UI_BLUE : UI_TEXT), 0);
+    const char *region = row_region(r);
+    int on = id == g_cur_ch;
+    if (*region) { /* below its channel; the one chosen is marked */
+        int chosen = cJSON_IsTrue(jget(ch, "chosen"));
+        lv_label_set_text(u->num, chosen ? LV_SYMBOL_OK : "");
+        lv_label_set_text(u->name, region);
+        on = on && chosen;
+    } else {
+        lv_label_set_text_fmt(u->num, "%d", id);
+        const char *variant = jstr(ch, "variant"); /* region chosen for the channel */
+        lv_label_set_text_fmt(u->name, "%s%s%s", jstr(ch, "name"), *variant ? " \xC2\xB7 " : "", variant);
+    }
+    lv_obj_set_style_text_color(u->name, lv_color_hex(on ? UI_BLUE : UI_TEXT), 0);
+    if (has_regions(r)) {
+        char t[64];
+        snprintf(t, sizeof(t), _("%d regions"), (int) jnum(ch, "regions"));
+        lv_label_set_text_fmt(u->regions, "%s %s", r == exp_row ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, t);
+        lv_obj_remove_flag(u->regions, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(u->regions, LV_OBJ_FLAG_HIDDEN);
+    }
 
     if (view_grid) {
         lv_obj_add_flag(u->nn, LV_OBJ_FLAG_HIDDEN);
@@ -563,6 +643,9 @@ static void update_header(void) {
     else if (g_msg) gl = group_label(jstr(g_msg, "groupLabel"));
     lv_label_set_text(hdr_group, gl);
     lv_label_set_text(view_hint, view_grid ? _("Grid") : _("Now/next"));
+    int regions = g_msg && sel < g_nch && has_regions(sel);
+    lv_label_set_text(long_hint, !regions ? _("OK long: record") : sel == exp_row ? _("OK long: hide regions")
+                                                                                  : _("OK long: show regions"));
 }
 
 static void update_now_line(void) {
@@ -605,7 +688,7 @@ static void update_selection(int old) {
         int r = scroll + i;
         if (r != old && r != sel) continue;
         if (view_grid) fill_row(i); /* active programme becomes brighter */
-        else style_selected(&rows[i], r == sel);
+        else if (r < g_nch) style_selected(&rows[i], r);
     }
     update_header();
 }
@@ -707,13 +790,39 @@ static void page_down(void) {
     render();
 }
 
+/* show the regions of the channel selected below it, or hide them again */
+static void toggle_regions(void) {
+    int id = ch_id(sel), top = sel - scroll;
+    char g[64];
+    snprintf(g, sizeof(g), "%s", g_ngrp ? g_grp[group_at(sel)].id : "");
+    if (exp_row >= 0 && sel >= exp_row && sel <= exp_row + cJSON_GetArraySize(g_reg)) {
+        if (sel > exp_row) top = exp_row > scroll ? exp_row - scroll : 0;
+        exp_id = 0;
+    } else {
+        exp_id = id;
+        snprintf(exp_grp, sizeof(exp_grp), "%s", g);
+    }
+    build_rows();
+    int r = find_row(id, g);
+    sel = r >= 0 ? r : 0;
+    scroll = sel - top;
+    /* all of them on the page if they fit on it, otherwise from the channel on */
+    int below = exp_row >= 0 ? cJSON_GetArraySize(g_reg) : 0;
+    if (sel + below >= scroll + ROWS) scroll = below < ROWS ? sel + below - ROWS + 1 : sel;
+    clamp_scroll();
+    mt_log("[epg] regions of channel %d %s (%d)", id, exp_row >= 0 ? "shown" : "hidden", below);
+    render();
+}
+
 static void select_channel(void) {
     if (!g_msg || sel >= g_nch) return;
     int id = ch_id(sel);
+    char region[64]; /* (the row may be gone with the next grid) */
+    snprintf(region, sizeof(region), "%s", row_region(sel));
     snprintf(last_group, sizeof(last_group), "%s", g_ngrp ? g_grp[group_at(sel)].id : "");
-    mt_log("[epg] channel %d (group %s)", id, last_group);
+    mt_log("[epg] channel %d %s%s(group %s)", id, region, region[0] ? " " : "", last_group);
     epg_close();
-    if (act.tune) act.tune(id);
+    if (act.tune) act.tune(id, region[0] ? region : NULL);
 }
 
 static void shift_time(long d) {
@@ -724,6 +833,8 @@ static void shift_time(long d) {
 
 /* ---------------- Interface ---------------- */
 
+static int record_selected(void);
+
 void epg_open(int current_channel) {
     if (vis) return;
     vis = 1;
@@ -732,8 +843,10 @@ void epg_open(int current_channel) {
     win_start = (long) time(NULL) / 1800 * 1800;
     keep_sel = 0;
     popup_hide();
+    exp_id = 0;
     /* old data until the response, already with the current channel selected */
     if (g_msg) {
+        if (exp_row >= 0) build_rows();
         int idx = find_row(current_channel, last_group);
         if (idx >= 0) {
             sel = idx;
@@ -759,8 +872,9 @@ void epg_on_grid(cJSON *msg) {
     /* selection before reloading: channel and group */
     int keep = keep_sel && g_msg && sel < g_nch;
     int keep_ch = 0, keep_top = sel - scroll;
-    char keep_grp[64] = "";
+    char keep_grp[64] = "", keep_reg[64] = "";
     if (keep) {
+        snprintf(keep_reg, sizeof(keep_reg), "%s", row_region(sel));
         keep_ch = ch_id(sel);
         if (g_ngrp) snprintf(keep_grp, sizeof(keep_grp), "%s", g_grp[group_at(sel)].id);
     }
@@ -768,13 +882,7 @@ void epg_on_grid(cJSON *msg) {
     free_data();
     g_msg = msg;
 
-    const cJSON *chs = jget(msg, "channels");
-    int n = cJSON_GetArraySize(chs);
-    g_ch = n ? calloc((size_t) n, sizeof(*g_ch)) : NULL;
     const cJSON *c;
-    cJSON_ArrayForEach(c, chs) {
-        if (g_ch && cJSON_IsObject(c)) g_ch[g_nch++] = c;
-    }
     const cJSON *gs = jget(msg, "groups");
     int ng = cJSON_GetArraySize(gs);
     g_grp = ng ? calloc((size_t) ng, sizeof(*g_grp)) : NULL;
@@ -783,13 +891,19 @@ void epg_on_grid(cJSON *msg) {
         grp *g = &g_grp[g_ngrp++];
         jid(c, "id", g->id, sizeof(g->id));
         snprintf(g->label, sizeof(g->label), "%s", jstr(c, "label"));
-        g->start = (int) jnum(c, "start");
+        g->start0 = (int) jnum(c, "start");
     }
+    build_rows();
     if (jnum(msg, "currentChannel") > 0) g_cur_ch = (int) jnum(msg, "currentChannel");
 
     int idx = -1;
     if (keep) idx = find_row(keep_ch, keep_grp);
     else if (g_cur_ch) idx = find_row(g_cur_ch, last_group);
+    for (int i = idx; keep_reg[0] && idx >= 0 && idx == exp_row && i < g_nch; i++)
+        if (!strcmp(row_region(i), keep_reg)) {
+            idx = i;
+            break;
+        }
     if (idx >= 0) {
         sel = idx;
         scroll = keep ? idx - keep_top : idx - ROWS / 2;
@@ -840,8 +954,11 @@ int epg_key(int key) {
         break;
     case KEY_OK: select_channel(); break;
     case KEY_INFO:
-    case KEY_RECORD: epg_record_selected(); break;
-    case KEY_BACK: epg_close(); break;
+    case KEY_RECORD: record_selected(); break;
+    case KEY_BACK:
+        if (g_msg && sel < g_nch && *row_region(sel)) toggle_regions(); /* back to the channel */
+        else epg_close();
+        break;
     case KEY_RED: shift_time(-SHIFT); break;
     case KEY_GREEN: shift_time(SHIFT); break;
     case KEY_YELLOW:
@@ -854,9 +971,17 @@ int epg_key(int key) {
     return 1;
 }
 
-int epg_record_selected(void) {
+static const char *sel_region(void) { return *row_region(sel) ? row_region(sel) : NULL; }
+
+static int record_selected(void) {
     if (!vis || popup || !g_msg || sel >= g_nch || !act.record) return 0;
-    act.record(ch_id(sel), 0);
+    act.record(ch_id(sel), sel_region(), 0);
+    return 1;
+}
+
+int epg_ok_long(void) {
+    if (!vis || popup || !g_msg || sel >= g_nch || !has_regions(sel)) return record_selected();
+    toggle_regions();
     return 1;
 }
 
@@ -888,7 +1013,8 @@ int epg_pointer(int ev, int x, int y) {
     }
     if (ev != PTR_UP) return 1;
     if (x < INFO_W) {
-        select_channel();
+        if (has_regions(sel) && ui_hit(rows[sel - scroll].regions, x, y)) toggle_regions();
+        else select_channel();
         return 1;
     }
     /* programme under the pointer */
@@ -906,7 +1032,7 @@ int epg_pointer(int ev, int x, int y) {
         lv_obj_get_coords(u->obj, &a);
         ev_id = y - a.y1 < ROW_H / 2 ? u->now_id : u->next_id;
     }
-    if (ev_id > 0 && act.record) act.record(ch_id(sel), ev_id);
+    if (ev_id > 0 && act.record) act.record(ch_id(sel), sel_region(), ev_id);
     else select_channel();
     return 1;
 }

@@ -30,6 +30,7 @@ typedef struct {
     int channel;
     const char *name, *url, *icon; /* url: htsp://host:port/<channel> or IPTV directly */
     int initial;                   /* start or tvh reconnected */
+    const char *variant;           /* regional variant chosen, "" = the default or none */
     epg_entry now, next;
 } tvsrc_play_info;
 
@@ -61,8 +62,9 @@ void tvsrc_tune_current(void);
 void tvsrc_refresh_now_next(void);
 /* EPG grid from start (0 = now) for duration s (0 = 3 h) -> act.grid */
 void tvsrc_grid(int64_t start, int64_t duration);
-/* schedule of channel num -> act.schedule */
-void tvsrc_schedule(int num);
+/* schedule of channel num -> act.schedule; region: that of this regional
+ * variant (NULL = of the one chosen) */
+void tvsrc_schedule(int num, const char *region);
 
 /* process messages from tvh, clean up (main loop) */
 void tvsrc_poll(void);
@@ -83,9 +85,26 @@ typedef struct {
     char image[512];       /* ready-made URL, "" = no image */
     unsigned genre;        /* DVB contentType (0x10 movie ...), 0 = none */
     unsigned year, age, season, episode;
+    int regional;          /* the regional variants of the channel differ here */
 } tvsrc_event;
 int tvsrc_event_info(int num, int next, tvsrc_event *out);
 int tvsrc_last(void);
+
+/* Regional variants of a channel (tvheadend-ng: ORF 2 for each state as one
+ * channel), chosen like an audio track and remembered per channel. The
+ * schedule of the channel (now/next, grid, info) is that of the variant
+ * chosen. Names (owned by tvsrc, valid until the next tvsrc_poll), 0 = the
+ * channel has none; *def = the default variant of tvh, *chosen = index of the
+ * one chosen here, -1 = the default */
+int tvsrc_variants(int num, const char **names, int max, const char **def, int *chosen);
+/* choose one (NULL = the default of tvh) and play it if the channel is on */
+void tvsrc_set_variant(int num, const char *name);
+/* the regions of channel num from start for duration s, one below the other for
+ * the EPG: [{id, region, chosen, broadcasts}], owned by the caller; NULL = none */
+cJSON *tvsrc_regions(int num, int64_t start, int64_t duration);
+/* what the other variants show at the time of this event, a line each
+ * ("Wien: 19:00 Wien heute"); returns the number of lines */
+int tvsrc_other_regions(uint32_t event, char *out, size_t n);
 
 /* For Kodi/Kore (kodi.c), main thread. Groups (tvh tags) in tvh order:
  * ID and name (owned by tvsrc, valid until the next tvsrc_poll) */

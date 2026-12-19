@@ -12,8 +12,11 @@
 
 typedef struct {
     void (*request)(long start, long duration); /* request the grid for this time window */
-    void (*tune)(int channel);
-    void (*record)(int channel, double event_id); /* info/recording on a row (0 = no programme) */
+    /* region: the regional variant of the row, NULL = the channel itself */
+    void (*tune)(int channel, const char *region);
+    void (*record)(int channel, const char *region, double event_id); /* info/recording on a row (0 = no programme) */
+    /* the regions of a channel (tvsrc_regions), owned by the receiver; NULL = none */
+    cJSON *(*regions)(int channel, long start, long duration);
 } epg_actions;
 
 void epg_init(const epg_actions *a);
@@ -32,9 +35,10 @@ void epg_refresh(void);
 /* app_key (keys.h); 1 = consumed (open: all keys) */
 int epg_key(int key);
 
-/* OK held: recording dialog for the selected row; 0 = not possible here
+/* OK held: a channel with regions shows them below it (again: hides them),
+ * otherwise the recording dialog for the selected row; 0 = not possible here
  * (group selection open, no row), then OK counts as pressed */
-int epg_record_selected(void);
+int epg_ok_long(void);
 
 /* pointer (ptr_event): pointing selects the row, a click on the channel column
  * switches, on a programme opens the recording dialog (like the

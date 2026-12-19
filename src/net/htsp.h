@@ -47,9 +47,10 @@ int htsp_connected(void);
 /* ---- Subscriptions (player) ---- */
 typedef struct htsp_sub htsp_sub;
 
-/* subscribe to a channel (90 kHz, optional timeshift in s and profile); *id = the
+/* subscribe to a channel (90 kHz, optional regional variant ("" = the default of tvh),
+ * timeshift in s and profile); *id = the
  * subscriptionId. NULL = not connected */
-htsp_sub *htsp_sub_open(uint32_t channel, int timeshift_s, const char *profile, int *id);
+htsp_sub *htsp_sub_open(uint32_t channel, const char *variant, int timeshift_s, const char *profile, int *id);
 /* subscribe to a service (its uuid) instead: tvheadend-ng, live only (no
  * timeshift); the user needs tvh's "Advanced streaming" right */
 htsp_sub *htsp_sub_open_service(const char *service, const char *profile, int *id);

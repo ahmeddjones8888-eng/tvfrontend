@@ -26,7 +26,7 @@ typedef struct {
 
 typedef struct {
     int number;
-    char channel[128];
+    char channel[160]; /* with the region chosen */
     char logo[512];
     int have_now, have_next;
     info_event now, next;

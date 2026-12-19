@@ -19,10 +19,11 @@
 
 typedef struct {
     lv_obj_t *obj, *time, *title;
-    lv_span_t *sp[3]; /* marker, title, subtitle */
+    lv_span_t *sp[4]; /* regional, marker, title, subtitle */
 } rd_row;
 
 static recdlg_actions act;
+static char region[64]; /* the schedule of this regional variant, "" = of the one chosen */
 static lv_obj_t *box, *icon, *chname, *empty;
 static rd_row rows[NROWS];
 static cJSON *data;
@@ -92,9 +93,10 @@ void recdlg_init(const recdlg_actions *a) {
         lv_obj_set_size(r->title, W - 32 - 190 - 20 - 32, lv_font_get_line_height(ui_font(26, 0)));
         lv_spangroup_set_overflow(r->title, LV_SPAN_OVERFLOW_ELLIPSIS);
         lv_spangroup_set_max_lines(r->title, 1);
-        for (int k = 0; k < 3; k++) r->sp[k] = lv_spangroup_add_span(r->title);
-        lv_style_set_text_color(lv_span_get_style(r->sp[0]), lv_color_hex(UI_RED));
-        lv_style_set_text_opa(lv_span_get_style(r->sp[2]), OPA(0.5));
+        for (int k = 0; k < 4; k++) r->sp[k] = lv_spangroup_add_span(r->title);
+        lv_style_set_text_color(lv_span_get_style(r->sp[1]), lv_color_hex(UI_RED));
+        lv_style_set_text_color(lv_span_get_style(r->sp[0]), lv_color_hex(UI_HINT_BLUE));
+        lv_style_set_text_opa(lv_span_get_style(r->sp[3]), OPA(0.5));
         lv_obj_align(r->title, LV_ALIGN_LEFT_MID, 32 + 190 + 20, 0);
     }
     empty = ui_label(list, 26, 0, UI_TEXT);
@@ -148,7 +150,9 @@ static void render(void) {
         lv_obj_add_flag(empty, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    lv_label_set_text_fmt(chname, "%d  %s", (int) jnum(data, "channel"), jstr(data, "name"));
+    const char *variant = jstr(data, "variant"); /* region chosen for the channel */
+    lv_label_set_text_fmt(chname, "%d  %s%s%s", (int) jnum(data, "channel"), jstr(data, "name"),
+                          *variant ? " \xC2\xB7 " : "", variant);
     for (int i = 0; i < NROWS; i++) {
         rd_row *r = &rows[i];
         const cJSON *b = i < nb ? bcast(i) : NULL;
@@ -162,13 +166,15 @@ static void render(void) {
         lv_label_set_text(r->time, d);
         const char *rec = jstr(b, "rec");
         int series = has(b, "series") || has(b, "autorecId");
-        lv_span_set_text(r->sp[0], *rec ? (series ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ") : "");
+        /* the regional variants of the channel differ here */
+        lv_span_set_text(r->sp[0], cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(b, "regional")) ? LV_SYMBOL_GPS " " : "");
+        lv_span_set_text(r->sp[1], *rec ? (series ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ") : "");
         ui_oneline(t, sizeof(t), jstr(b, "title"), sizeof(t) - 1);
         ui_oneline(s, sizeof(s), jstr(b, "subtitle"), sizeof(s) - 8);
-        lv_span_set_text(r->sp[1], t);
+        lv_span_set_text(r->sp[2], t);
         char s2[300];
         snprintf(s2, sizeof(s2), "%s%s", *s && strcmp(s, t) ? " \xE2\x80\x94 " : "", *s && strcmp(s, t) ? s : "");
-        lv_span_set_text(r->sp[2], s2);
+        lv_span_set_text(r->sp[3], s2);
         lv_spangroup_refresh(r->title);
         style_sel(i, i == sel);
     }
@@ -180,8 +186,9 @@ static void render(void) {
     }
 }
 
-void recdlg_open(int ch, double focus_event_id) {
+void recdlg_open(int ch, const char *rg, double focus_event_id) {
     if (ch <= 0) return;
+    snprintf(region, sizeof(region), "%s", rg ? rg : "");
     vis = 1;
     channel = ch;
     focus_id = focus_event_id;
@@ -194,7 +201,7 @@ void recdlg_open(int ch, double focus_event_id) {
     render();
     lv_obj_remove_flag(box, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(box);
-    if (act.request) act.request(ch);
+    if (act.request) act.request(ch, region[0] ? region : NULL);
 }
 
 void recdlg_close(void) {
@@ -231,7 +238,7 @@ void recdlg_on_schedule(cJSON *msg) {
 static void on_option(void *user, int i) {
     (void) user;
     if (!data || sel >= nb || i < 0 || i >= n_opt) return;
-    if (act.action) act.action(opt_action[i], bcast(sel), channel);
+    if (act.action) act.action(opt_action[i], bcast(sel), channel, region[0] ? region : NULL);
 }
 
 static void actions(void) {

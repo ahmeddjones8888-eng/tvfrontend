@@ -65,6 +65,9 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Teletext**, teletext and DVB **subtitles**, audio track selection (remembered per channel);
   the tracks are listed with codec and layout (`DD+ 5.1`, `AC-4 5.1.4`), and Dolby **AC-4** tracks
   (Dolby Atmos on La 1 UHD, Rai 4K) can be chosen on TVs that decode AC-4.
+- **Regional variants** of a channel (ORF 2, the German third programmes) as a choice within the channel
+  instead of many channels, remembered per channel; regional programmes are marked in the guide,
+  which shows all regions one below the other on request (needs tvheadend-ng).
 - **HbbTV** (red button) in a built-in browser, as on a regular HbbTV TV.
 - **Magic Remote**: pointer and scroll wheel, long-press actions.
 - **Phone as remote**: works with the remote app Kore on iOS and Android – TVF shows up
@@ -199,12 +202,14 @@ Optional settings (default server, build options, HbbTV network rules) are descr
 | ← / → | Timeshift: 30 s back / forward (pauses live TV) |
 | Red | HbbTV; **hold** to close it, or (without HbbTV) for the settings |
 | Green | Recordings |
-| Yellow | Audio track, sound offset and subtitles |
+| Yellow | Audio track, sound offset, subtitles and region |
 | Blue | Teletext |
 
 In the programme guide **click a programme with the pointer** to record it (or to cancel a timer).
 Red/green scroll the guide by two hours, yellow switches between grid and now/next list, blue shows the
-channel groups. A phone with Kore can do the same and more (see below).
+channel groups. **Hold** OK to record from the selected channel; on a channel with regions it shows
+a row for each region instead, where OK switches to the region and holding it records from it.
+A phone with Kore can do the same and more (see below).
 
 With *Key layout → HbbTV first* in the settings, a channel's HbbTV app starts by itself, like on an
 HbbTV TV; the colour keys then belong to the app and TVF's functions move to long presses.

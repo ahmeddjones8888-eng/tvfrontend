@@ -1223,12 +1223,12 @@ static void action_done(void *user, int ok, const char *err) {
 
 static cJSON *timer_action(const char *action, uint32_t event, uint32_t timer, const char *autorec, int channel) {
     if (!cur_later) { /* in a batch: without a result */
-        tvrec_action(action, event, timer, autorec, channel, NULL, NULL);
+        tvrec_action(action, event, timer, autorec, channel, NULL, NULL, NULL);
         return cJSON_CreateString("OK");
     }
     later *l = cur_later;
     cur_later = NULL;
-    tvrec_action(action, event, timer, autorec, channel, action_done, l);
+    tvrec_action(action, event, timer, autorec, channel, NULL, action_done, l);
     return DEFER;
 }
 

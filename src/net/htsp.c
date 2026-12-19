@@ -483,7 +483,8 @@ int htsp_request(const char *method, const cJSON *args) {
 
 /* a channel (channel != 0) or a service of tvh (its uuid; tvheadend-ng: any
  * service, also one without a channel) */
-static htsp_sub *sub_open(uint32_t channel, const char *service, int timeshift_s, const char *profile, int *id) {
+static htsp_sub *sub_open(uint32_t channel, const char *variant, const char *service, int timeshift_s,
+                          const char *profile, int *id) {
     htsp_sub *x = calloc(1, sizeof(*x));
     if (!x) return NULL;
     pthread_condattr_t ca;
@@ -512,6 +513,8 @@ static htsp_sub *sub_open(uint32_t channel, const char *service, int timeshift_s
     hmsg_s64(&m, "subscriptionId", x->id);
     if (service) hmsg_str(&m, "serviceId", service);
     else hmsg_s64(&m, "channelId", (int64_t) channel);
+    /* regional variant of the channel (tvheadend-ng); tvh tells in the sourceinfo which one it is */
+    if (variant && variant[0]) hmsg_str(&m, "variant", variant);
     hmsg_s64(&m, "90khz", 1);
     if (timeshift_s > 0) hmsg_s64(&m, "timeshiftPeriod", timeshift_s);
     /* tvh drops B and P frames once more than this many bytes wait in its queue for
@@ -537,12 +540,12 @@ static htsp_sub *sub_open(uint32_t channel, const char *service, int timeshift_s
     return x;
 }
 
-htsp_sub *htsp_sub_open(uint32_t channel, int timeshift_s, const char *profile, int *id) {
-    return sub_open(channel, NULL, timeshift_s, profile, id);
+htsp_sub *htsp_sub_open(uint32_t channel, const char *variant, int timeshift_s, const char *profile, int *id) {
+    return sub_open(channel, variant, NULL, timeshift_s, profile, id);
 }
 
 htsp_sub *htsp_sub_open_service(const char *service, const char *profile, int *id) {
-    return sub_open(0, service, 0, profile, id);
+    return sub_open(0, NULL, service, 0, profile, id);
 }
 
 unsigned char *htsp_sub_read(htsp_sub *x, size_t *len, int timeout_ms, int *gone) {

@@ -75,7 +75,7 @@ void player_set_video_rect(player *p, int x, int y, int w, int h);
 void player_set_video_source(player *p, int w, int h);
 
 /* Ends the running session and starts url: TS over HTTP or
- * htsp://host:port/<channel ID>[?profile=...] (subscription directly at tvh). Returns
+ * htsp://host:port/<channel ID>[?profile=...][&variant=...] (subscription directly at tvh). Returns
  * immediately; connection, demux and Load run in the background. */
 void player_play(player *p, const char *url);
 /* Status messages of the HTSP subscription (subscriptionStart, signalStatus,

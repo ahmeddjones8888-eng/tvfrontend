@@ -67,6 +67,8 @@ static void on_start(tvhstat_info *i, const cJSON *j) {
     snprintf(i->adapter, sizeof(i->adapter), "%s", js(si, "adapter"));
     snprintf(i->mux, sizeof(i->mux), "%s", js(si, "mux"));
     snprintf(i->network, sizeof(i->network), "%s", js(si, "network"));
+    snprintf(i->variant, sizeof(i->variant), "%s", js(si, "variant"));
+    snprintf(i->variant_asked, sizeof(i->variant_asked), "%s", js(si, "variantAsked")); /* (added by the player) */
 }
 
 static void on_signal(tvhstat_info *i, const cJSON *j) {

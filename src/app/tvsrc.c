@@ -111,6 +111,8 @@ typedef struct {
     uint16_t genre, year;
     uint8_t age;
     uint16_t season, episode;
+    const char *variant; /* event of a regional variant (name owned by the channel), NULL = of the channel */
+    uint8_t regional;    /* (in a schedule built) the variants differ here */
 } tvev;
 
 typedef struct {
@@ -124,6 +126,16 @@ typedef struct {
     uint16_t sid[4]; /* service ids of its services (tvh fork: "sid"; DAB: the SId), 0 = none */
     tvev **ev; /* sorted by start */
     int nev, cev;
+    /* regional variants (tvheadend-ng): their names, the default one - ev is
+     * its schedule -, and the events of all the others that differ from it */
+    char **var;
+    int nvar;
+    char *defvar;
+    int64_t vupd, vhave; /* "variantEventsUpdated" from tvh, and of what vev is */
+    tvev **vev;
+    int nvev;
+    tvev *eff; /* the schedule of the variant chosen (copies; the texts belong to ev/vev) */
+    int neff, eff_ok;
 } tvch;
 
 typedef struct {
@@ -140,6 +152,9 @@ static int tag_is_group(const tvtag *t) { return !t->proxy && !t->internal; }
 
 typedef struct {
     uint32_t id, event;
+    uint32_t chid; /* channel, start and variant: an event of a regional */
+    int64_t start; /* variant has no id in tvh */
+    char variant[64];
     char state[16];
     char autorec[48];
 } tvdvr;
@@ -147,12 +162,19 @@ typedef struct {
 static tvsrc_cfg cfg;
 static tvsrc_actions act;
 static u32map chans, events, tags, dvrs;
+static u32map vevents; /* events of regional variants, by an id of our own */
 static tvch **sorted;
 static int nsorted, sorted_dirty = 1;
 static int synced, played, cur, last;
 static int64_t horizon;  /* events known up to here */
 static int64_t grid_max; /* end time of the pending fetch-more request */
 static int seq_grid = -1, seq_sched = -1, sched_ch;
+static int sched_num; /* the schedule shown (recording dialog) is that of this region of the channel */
+static char sched_region[64];
+static int seq_var = -1; /* getVariantEvents on its way, for var_ch */
+static int var_news;     /* ... brought something the EPG has not drawn yet */
+static uint32_t var_ch;
+static int64_t var_upd;
 static time_t pruned_at;
 
 static const char *jstr(const cJSON *o, const char *k) {
@@ -182,6 +204,7 @@ static void setstr_c(char **dst, const char *s) {
 /* a channel's events: insert sorted / remove */
 static void ch_add_ev(tvch *c, tvev *e) {
     if (!c) return;
+    c->eff_ok = 0;
     if (c->nev == c->cev) {
         int n = c->cev ? c->cev * 2 : 16;
         tvev **p = realloc(c->ev, (size_t) n * sizeof(*p));
@@ -202,6 +225,7 @@ static void ch_add_ev(tvch *c, tvev *e) {
 
 static void ch_del_ev(tvch *c, tvev *e) {
     if (!c) return;
+    c->eff_ok = 0;
     for (int i = 0; i < c->nev; i++)
         if (c->ev[i] == e) {
             memmove(c->ev + i, c->ev + i + 1, (size_t) (c->nev - i - 1) * sizeof(*c->ev));
@@ -218,6 +242,24 @@ static void ev_free(tvev *e) {
     free(e->image);
     free(e->onscreen);
     free(e);
+}
+
+/* texts and details of an event */
+static void ev_texts(tvev *e, const cJSON *j) {
+    setstr(&e->title, jstr(j, "title"));
+    setstr(&e->subtitle, jstr(j, "subtitle"));
+    /* description, otherwise summary; the
+     * summary additionally if it says something different */
+    const char *plot = jstr(j, "description"), *sum = jstr(j, "summary");
+    setstr(&e->plot, plot ? plot : sum);
+    setstr_c(&e->summary, plot && sum && strcmp(plot, sum) ? sum : NULL);
+    setstr_c(&e->image, jstr(j, "image"));
+    setstr_c(&e->onscreen, jstr(j, "episodeOnscreen"));
+    e->genre = jhas(j, "contentType") ? (uint16_t) jnum(j, "contentType") : 0;
+    e->year = jhas(j, "copyrightYear") ? (uint16_t) jnum(j, "copyrightYear") : 0;
+    e->age = jhas(j, "ageRating") ? (uint8_t) jnum(j, "ageRating") : 0;
+    e->season = jhas(j, "seasonNumber") ? (uint16_t) jnum(j, "seasonNumber") : 0;
+    e->episode = jhas(j, "episodeNumber") ? (uint16_t) jnum(j, "episodeNumber") : 0;
 }
 
 static void ev_apply(const cJSON *j) {
@@ -237,22 +279,193 @@ static void ev_apply(const cJSON *j) {
     e->chid = chid;
     e->start = start;
     if (jhas(j, "stop")) e->stop = (int64_t) jnum(j, "stop");
-    setstr(&e->title, jstr(j, "title"));
-    setstr(&e->subtitle, jstr(j, "subtitle"));
-    /* description, otherwise summary; the
-     * summary additionally if it says something different */
-    const char *plot = jstr(j, "description"), *sum = jstr(j, "summary");
-    setstr(&e->plot, plot ? plot : sum);
-    setstr_c(&e->summary, plot && sum && strcmp(plot, sum) ? sum : NULL);
-    setstr_c(&e->image, jstr(j, "image"));
-    setstr_c(&e->onscreen, jstr(j, "episodeOnscreen"));
-    e->genre = jhas(j, "contentType") ? (uint16_t) jnum(j, "contentType") : 0;
-    e->year = jhas(j, "copyrightYear") ? (uint16_t) jnum(j, "copyrightYear") : 0;
-    e->age = jhas(j, "ageRating") ? (uint8_t) jnum(j, "ageRating") : 0;
-    e->season = jhas(j, "seasonNumber") ? (uint16_t) jnum(j, "seasonNumber") : 0;
-    e->episode = jhas(j, "episodeNumber") ? (uint16_t) jnum(j, "episodeNumber") : 0;
+    ev_texts(e, j);
     if (isnew) map_put(&events, id, e);
-    if (isnew || relink) ch_add_ev(map_get(&chans, chid), e);
+    tvch *c = map_get(&chans, chid);
+    if (isnew || relink) ch_add_ev(c, e);
+    else if (c) c->eff_ok = 0;
+}
+
+/* ---------------- Regional variants ----------------
+ * The schedule of the channel is that of its default variant; the other
+ * variants come as what differs from it (getVariantEvents: other start or
+ * title). The schedule of a variant follows from both: where an event of the
+ * channel starts within an event of the variant, the variant does not have it;
+ * where such an event starts before it ends, it ends there. */
+
+/* the name as the channel has it, NULL = it has no such variant */
+static const char *ch_variant(const tvch *c, const char *name) {
+    for (int i = 0; i < c->nvar; i++)
+        if (!strcmp(c->var[i], name)) return c->var[i];
+    return NULL;
+}
+
+/* the variant chosen on this TV, NULL = the default */
+static const char *ch_chosen(const tvch *c) {
+    if (!c->nvar) return NULL;
+    char key[32];
+    snprintf(key, sizeof(key), "variant.%d", c->num);
+    const cJSON *v = prefs_get(key);
+    return cJSON_IsString(v) ? ch_variant(c, v->valuestring) : NULL;
+}
+
+static int ev_covers(const tvev *e, int64_t t) { return e->start <= t && t < e->stop; }
+
+static int cmp_ev(const void *a, const void *b) {
+    const tvev *x = a, *y = b;
+    return x->start != y->start ? (x->start < y->start ? -1 : 1) : (x->id < y->id ? -1 : x->id > y->id);
+}
+
+/* the schedule of a variant (NULL or the default one: of the channel), copies
+ * whose texts belong to ev/vev; free() by the caller */
+static tvev *variant_sched(const tvch *c, const char *variant, int *count) {
+    int other = variant && c->defvar && strcmp(variant, c->defvar);
+    tvev *o = malloc(sizeof(*o) * (size_t) (c->nev + c->nvev + 1));
+    int n = 0;
+    for (int i = 0; o && i < c->nev; i++) {
+        tvev x = *c->ev[i];
+        int gone = 0;
+        x.regional = 0;
+        for (int k = 0; k < c->nvev && !gone; k++) {
+            const tvev *v = c->vev[k];
+            int covers = ev_covers(v, x.start);
+            x.regional |= covers;
+            if (!other || strcmp(v->variant, variant)) continue;
+            if (covers) gone = 1;
+            else if (v->start > x.start && v->start < x.stop) x.stop = v->start;
+        }
+        if (!gone) o[n++] = x;
+    }
+    for (int k = 0; o && other && k < c->nvev; k++)
+        if (!strcmp(c->vev[k]->variant, variant)) {
+            o[n] = *c->vev[k];
+            o[n++].regional = 1;
+        }
+    if (o && other) qsort(o, (size_t) n, sizeof(*o), cmp_ev);
+    *count = n;
+    return o;
+}
+
+/* the schedule shown for a channel: number of events, then each */
+static int sched_n(const tvch *cc) {
+    tvch *c = (tvch *) cc;
+    if (!c->nvar) return c->nev;
+    if (!c->eff_ok) {
+        free(c->eff);
+        c->eff = variant_sched(c, ch_chosen(c), &c->neff);
+        c->eff_ok = 1;
+    }
+    return c->neff;
+}
+
+static const tvev *sched_at(const tvch *c, int i) { return c->nvar ? &c->eff[i] : c->ev[i]; }
+
+/* an event by its id, as the schedule shown has it */
+static const tvev *ev_by_id(uint32_t id) {
+    const tvev *e = map_get(&events, id);
+    if (!e) e = map_get(&vevents, id);
+    const tvch *c = e ? map_get(&chans, e->chid) : NULL;
+    for (int i = 0; c && c->nvar && i < sched_n(c); i++)
+        if (sched_at(c, i)->id == id) return sched_at(c, i);
+    return e;
+}
+
+static void vev_clear(tvch *c) {
+    for (int i = 0; i < c->nvev; i++) {
+        map_del(&vevents, c->vev[i]->id);
+        ev_free(c->vev[i]);
+    }
+    free(c->vev);
+    c->vev = NULL;
+    c->nvev = 0;
+    c->eff_ok = 0;
+}
+
+static void variants_clear(tvch *c) {
+    vev_clear(c);
+    for (int i = 0; i < c->nvar; i++) free(c->var[i]);
+    free(c->var);
+    free(c->defvar);
+    free(c->eff);
+    c->var = NULL;
+    c->defvar = NULL;
+    c->eff = NULL;
+    c->nvar = c->neff = c->eff_ok = 0;
+    c->vhave = 0;
+}
+
+/* names and default from channelAdd/channelUpdate; 1 = changed */
+static int variants_apply(tvch *c, const cJSON *j) {
+    const cJSON *l = cJSON_GetObjectItemCaseSensitive(j, "variants"), *x;
+    const char *def = jstr(j, "variant");
+    int n = def && cJSON_IsArray(l) ? cJSON_GetArraySize(l) : 0, same = n == c->nvar, i = 0;
+    c->vupd = (int64_t) jnum(j, "variantEventsUpdated");
+    if (same && n) {
+        same = !strcmp(def, c->defvar);
+        cJSON_ArrayForEach(x, l) {
+            same = same && cJSON_IsString(x) && !strcmp(x->valuestring, c->var[i]);
+            i++;
+        }
+    }
+    if (same) return 0;
+    variants_clear(c);
+    c->var = n ? calloc((size_t) n, sizeof(char *)) : NULL;
+    if (!c->var) return 1;
+    cJSON_ArrayForEach(x, l) c->var[c->nvar++] = strdup(cJSON_IsString(x) ? x->valuestring : "");
+    c->defvar = strdup(def);
+    return 1;
+}
+
+/* An id of our own for an event of a variant: the same again when it comes
+ * again, out of the way of those of tvh (that count from 1) */
+static uint32_t vev_id(const tvev *e) {
+    uint32_t h = h32(e->chid) ^ (uint32_t) e->start;
+    for (const char *p = e->variant; *p; p++) h = (h ^ (unsigned char) *p) * 16777619U;
+    h = 0x40000000U | (h & 0x3FFFFFFFU);
+    while (map_get(&vevents, h)) h = 0x40000000U | ((h + 1) & 0x3FFFFFFFU);
+    return h;
+}
+
+/* reply to getVariantEvents: all of the channel */
+static void vev_apply(tvch *c, const cJSON *j) {
+    const cJSON *l = cJSON_GetObjectItemCaseSensitive(j, "events"), *x;
+    int n = cJSON_GetArraySize(l);
+    vev_clear(c);
+    c->vev = n ? calloc((size_t) n, sizeof(*c->vev)) : NULL;
+    cJSON_ArrayForEach(x, l) {
+        const char *v = jstr(x, "variant");
+        const char *name = NULL;
+        for (int i = 0; v && i < c->nvar; i++)
+            if (!strcmp(c->var[i], v)) name = c->var[i];
+        tvev *e = c->vev && name ? calloc(1, sizeof(*e)) : NULL;
+        if (!e) continue;
+        e->chid = c->id;
+        e->variant = name;
+        e->start = (int64_t) jnum(x, "start");
+        e->stop = (int64_t) jnum(x, "stop");
+        ev_texts(e, x);
+        e->id = vev_id(e);
+        map_put(&vevents, e->id, e);
+        c->vev[c->nvev++] = e;
+    }
+    mt_log("[tvsrc] %s: %d events of its regional variants differ", c->name ? c->name : "", c->nvev);
+}
+
+/* one channel at a time, the one on first */
+static void vev_request(void) {
+    if (!synced || seq_var >= 0) return;
+    const tvch *w = NULL;
+    MAP_EACH(chans, i) {
+        const tvch *c = chans.v[i];
+        if (c->nvar && c->vupd != c->vhave && (!w || c->num == cur)) w = c;
+    }
+    if (!w) return;
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddNumberToObject(a, "channelId", w->id);
+    seq_var = htsp_request("getVariantEvents", a);
+    cJSON_Delete(a);
+    var_ch = w->id;
+    var_upd = w->vupd;
 }
 
 static void ev_delete(uint32_t id) {
@@ -319,6 +532,7 @@ static void ch_apply(const cJSON *j) {
         c->radio = nsv > 0 && nradio == nsv;
         const char *n0 = jstr(cJSON_GetArrayItem(sv, 0), "name");
         c->iptv1 = n0 && !svc_is_dvb(n0);
+        variants_apply(c, j);
     }
 }
 
@@ -329,6 +543,7 @@ static void ch_delete(uint32_t id) {
         map_del(&events, c->ev[i]->id);
         ev_free(c->ev[i]);
     }
+    variants_clear(c);
     free(c->ev);
     free(c->name);
     free(c->icon);
@@ -406,6 +621,9 @@ static void dvr_apply(const cJSON *j) {
         map_put(&dvrs, id, d);
     }
     if (jhas(j, "eventId")) d->event = (uint32_t) jnum(j, "eventId");
+    if (jhas(j, "channel")) d->chid = (uint32_t) jnum(j, "channel");
+    if (jhas(j, "start")) d->start = (int64_t) jnum(j, "start");
+    if (jstr(j, "variant")) snprintf(d->variant, sizeof(d->variant), "%s", jstr(j, "variant"));
     const char *s = jstr(j, "state");
     if (s) snprintf(d->state, sizeof(d->state), "%s", s);
     s = jstr(j, "autorecId");
@@ -417,14 +635,15 @@ static void clear_all(void) {
     MAP_EACH(events, i) ev_free(events.v[i]); /* without a channel */
     MAP_EACH(tags, i) tag_free(tags.v[i]);
     MAP_EACH(dvrs, i) free(dvrs.v[i]);
-    u32map *maps[] = {&chans, &events, &tags, &dvrs};
-    for (size_t i = 0; i < 4; i++) {
+    u32map *maps[] = {&chans, &events, &tags, &dvrs, &vevents};
+    for (size_t i = 0; i < sizeof(maps) / sizeof(maps[0]); i++) {
         free(maps[i]->k);
         free(maps[i]->v);
         memset(maps[i], 0, sizeof(u32map));
     }
     sorted_dirty = 1;
     horizon = 0;
+    seq_var = -1;
 }
 
 static int cmp_num(const void *a, const void *b) {
@@ -465,16 +684,29 @@ static void icon_url(const tvch *c, char *out, size_t n) {
     else if (!strstr(c->icon, "://")) snprintf(out, n, "http://%s:%d/%s", cfg.tvh_host, cfg.http_port, c->icon);
 }
 
-static const tvdvr *dvr_for(uint32_t event) {
-    if (!event) return NULL;
+/* the same variant of the channel ("" or NULL = its default; so is a name the
+ * channel does not have, as tvh records the default one for it) */
+static int same_variant(uint32_t chid, const char *a, const char *b) {
+    const tvch *c = map_get(&chans, chid);
+    const char *def = c && c->defvar ? c->defvar : "";
+    if (c && a && *a && !ch_variant(c, a)) a = def;
+    if (c && b && *b && !ch_variant(c, b)) b = def;
+    return !strcmp(a && *a ? a : def, b && *b ? b : def);
+}
+
+/* the timer of an event; region: only one that records this region (an event
+ * that all regions share can have one for each), "" = the default one, NULL = any */
+static const tvdvr *dvr_for(const tvev *e, const char *region) {
     MAP_EACH(dvrs, i) {
         const tvdvr *d = dvrs.v[i];
-        if (d->event == event && (!strcmp(d->state, "scheduled") || !strcmp(d->state, "recording"))) return d;
+        int same = e->variant ? d->chid == e->chid && d->start == e->start && !strcmp(d->variant, e->variant)
+                              : d->event == e->id && (!region || same_variant(e->chid, d->variant, region));
+        if (same && (!strcmp(d->state, "scheduled") || !strcmp(d->state, "recording"))) return d;
     }
     return NULL;
 }
 
-static cJSON *broadcast(const tvev *e) {
+static cJSON *broadcast(const tvev *e, const char *region) {
     cJSON *b = cJSON_CreateObject();
     cJSON_AddNumberToObject(b, "id", e->id);
     cJSON_AddStringToObject(b, "title", e->title ? e->title : "");
@@ -482,7 +714,8 @@ static cJSON *broadcast(const tvev *e) {
     cJSON_AddStringToObject(b, "plot", e->plot ? e->plot : "");
     cJSON_AddNumberToObject(b, "start", (double) e->start);
     cJSON_AddNumberToObject(b, "stop", (double) e->stop);
-    const tvdvr *d = dvr_for(e->id);
+    cJSON_AddBoolToObject(b, "regional", e->regional);
+    const tvdvr *d = dvr_for(e, region);
     if (d) {
         cJSON_AddStringToObject(b, "rec", d->state);
         cJSON_AddBoolToObject(b, "series", d->autorec[0] != 0);
@@ -502,13 +735,14 @@ static cJSON *broadcast(const tvev *e) {
 static void now_next(const tvch *c, const tvev **now, const tvev **next) {
     time_t t = time(NULL);
     *now = *next = NULL;
-    const tvev *n = c->now_id ? map_get(&events, c->now_id) : NULL;
-    if (n && n->start <= t && n->stop > t) *now = n;
-    for (int i = 0; i < c->nev && !*now; i++)
-        if (c->ev[i]->start <= t && c->ev[i]->stop > t) *now = c->ev[i];
-    for (int i = 0; i < c->nev; i++)
-        if (c->ev[i]->start >= (*now ? (*now)->stop : t)) {
-            *next = c->ev[i];
+    int count = sched_n(c);
+    for (int i = 0; i < count && !*now; i++)
+        if (c->now_id && sched_at(c, i)->id == c->now_id && ev_covers(sched_at(c, i), t)) *now = sched_at(c, i);
+    for (int i = 0; i < count && !*now; i++)
+        if (ev_covers(sched_at(c, i), t)) *now = sched_at(c, i);
+    for (int i = 0; i < count; i++)
+        if (sched_at(c, i)->start >= (*now ? (*now)->stop : t)) {
+            *next = sched_at(c, i);
             break;
         }
 }
@@ -528,6 +762,7 @@ static void fill_event(const tvev *e, tvsrc_event *out) {
     out->age = e->age;
     out->season = e->season;
     out->episode = e->episode;
+    out->regional = e->regional;
     /* image like the logos: "imagecache/<n>" from tvh's web server, otherwise the URL */
     if (e->image) {
         if (!strncmp(e->image, "http://", 7) || !strncmp(e->image, "https://", 8))
@@ -621,12 +856,13 @@ int tvsrc_events(int num, tvsrc_event *out, int max) {
     const tvch *c = ch_by_num(num);
     if (!c) return 0;
     int k = 0;
-    for (int i = 0; i < c->nev && k < max; i++) fill_event(c->ev[i], &out[k++]);
+    int count = sched_n(c);
+    for (int i = 0; i < count && k < max; i++) fill_event(sched_at(c, i), &out[k++]);
     return k;
 }
 
 int tvsrc_event_by_id(uint32_t id, tvsrc_event *out, int *num) {
-    const tvev *e = map_get(&events, id);
+    const tvev *e = ev_by_id(id);
     if (!e) return 0;
     const tvch *c = map_get(&chans, e->chid);
     if (num) *num = c ? c->num : 0;
@@ -661,6 +897,17 @@ uint32_t tvsrc_status_channel(int num) {
     return c && c->dvb && !c->iptv1 ? c->id : 0;
 }
 
+/* add a parameter to a URL, percent-encoded */
+static void url_param(char *url, size_t n, const char *name, const char *val) {
+    size_t o = strlen(url);
+    o += (size_t) snprintf(url + o, n - o, "%c%s=", strchr(url, '?') ? '&' : '?', name);
+    for (const unsigned char *p = (const unsigned char *) val; *p && o + 4 < n; p++) {
+        int plain = (*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') ||
+                    strchr("-_.", *p);
+        o += (size_t) snprintf(url + o, n - o, plain ? "%c" : "%%%02X", *p);
+    }
+}
+
 static void play(int num, int initial) {
     tvch *c = ch_by_num(num);
     if (!c) {
@@ -681,14 +928,18 @@ static void play(int num, int initial) {
      * of DAB+, which the TV does not decode */
     if (c->radio && cfg.radio_profile[0])
         snprintf(url + strlen(url), sizeof(url) - strlen(url), "?profile=%s", cfg.radio_profile);
+    const char *variant = ch_chosen(c);
+    if (variant) url_param(url, sizeof(url), "variant", variant);
     icon_url(c, icon, sizeof(icon));
     p.channel = c->num;
     p.name = c->name ? c->name : "";
     p.url = url;
     p.icon = icon;
     p.initial = initial;
+    p.variant = variant ? variant : "";
     now_next_of(c, &p.now, &p.next);
-    mt_log("[tvsrc] play %d %s%s", c->num, c->name ? c->name : "", initial ? " (startup)" : "");
+    mt_log("[tvsrc] play %d %s%s%s%s", c->num, c->name ? c->name : "", variant ? ", variant " : "",
+           variant ? variant : "", initial ? " (startup)" : "");
     if (act.play) act.play(&p);
 }
 
@@ -722,11 +973,15 @@ static cJSON *grid_row(const tvch *c, int64_t ws, int64_t we) {
     cJSON_AddStringToObject(r, "name", c->name ? c->name : "");
     icon_url(c, icon, sizeof(icon));
     cJSON_AddStringToObject(r, "icon", icon);
+    const char *variant = ch_chosen(c);
+    if (variant) cJSON_AddStringToObject(r, "variant", variant);
+    if (c->nvar) cJSON_AddNumberToObject(r, "regions", c->nvar);
     cJSON *b = cJSON_AddArrayToObject(r, "broadcasts");
-    for (int i = 0; i < c->nev; i++) {
-        const tvev *e = c->ev[i];
+    int count = sched_n(c);
+    for (int i = 0; i < count; i++) {
+        const tvev *e = sched_at(c, i);
         if (e->start >= we) break;
-        if (e->stop > ws) cJSON_AddItemToArray(b, broadcast(e));
+        if (e->stop > ws) cJSON_AddItemToArray(b, broadcast(e, variant ? variant : ""));
     }
     return r;
 }
@@ -804,15 +1059,21 @@ static void send_schedule(int num) {
     cJSON_AddStringToObject(j, "name", c->name ? c->name : "");
     icon_url(c, icon, sizeof(icon));
     cJSON_AddStringToObject(j, "icon", icon);
+    const char *variant = ch_chosen(c), *region = num == sched_num ? ch_variant(c, sched_region) : NULL;
+    if (region) variant = region;
+    if (variant) cJSON_AddStringToObject(j, "variant", variant);
     cJSON *b = cJSON_AddArrayToObject(j, "broadcasts");
-    int n = 0;
-    for (int i = 0; i < c->nev && n < 12; i++) {
-        const tvev *e = c->ev[i];
+    int n = 0, count = 0;
+    tvev *s = region ? variant_sched(c, region, &count) : NULL;
+    if (!s) count = sched_n(c);
+    for (int i = 0; i < count && n < 12; i++) {
+        const tvev *e = s ? &s[i] : sched_at(c, i);
         if (e->stop <= t) continue;
         if (e->start > t + 24 * 3600) break;
-        cJSON_AddItemToArray(b, broadcast(e));
+        cJSON_AddItemToArray(b, broadcast(e, variant ? variant : ""));
         n++;
     }
+    free(s);
     if (act.schedule) act.schedule(j);
     else cJSON_Delete(j);
 }
@@ -838,12 +1099,55 @@ static int rec_channel(uint32_t chid, int *num, char *name, size_t nn, char *ico
     return 1;
 }
 
-static int rec_event(uint32_t id, char *title, size_t n, uint32_t *chid) {
-    const tvev *e = map_get(&events, id);
+/* the variant to record an event with, NULL = the default of tvh. An event of
+ * a variant: that one. One all regions share: region, "" = the default, NULL =
+ * the one chosen for the channel on this TV */
+static const char *rec_variant(const tvev *e, const char *region) {
+    const tvch *c = map_get(&chans, e->chid);
+    if (e->variant || !c) return e->variant;
+    if (!region) return ch_chosen(c);
+    const char *v = ch_variant(c, region);
+    return v && c->defvar && strcmp(v, c->defvar) ? v : NULL;
+}
+
+static int rec_event(uint32_t id, const char *region, char *title, size_t n, uint32_t *chid,
+                     const char **variant) {
+    const tvev *e = ev_by_id(id);
     if (!e) return 0;
     snprintf(title, n, "%s", e->title ? e->title : "");
     *chid = e->chid;
+    *variant = rec_variant(e, region);
     return 1;
+}
+
+/* The arguments of addDvrEntry for an event: its id and the variant to record;
+ * an event of a variant has no id in tvh, so its time and texts */
+static int rec_args(uint32_t id, const char *region, cJSON *a) {
+    const tvev *e = ev_by_id(id);
+    if (!e) return 0;
+    const char *variant = rec_variant(e, region);
+    if (variant) cJSON_AddStringToObject(a, "variant", variant);
+    if (!e->variant) {
+        cJSON_AddNumberToObject(a, "eventId", id);
+        return 1;
+    }
+    cJSON_AddNumberToObject(a, "channelId", e->chid);
+    cJSON_AddNumberToObject(a, "start", (double) e->start);
+    cJSON_AddNumberToObject(a, "stop", (double) e->stop);
+    cJSON_AddStringToObject(a, "title", e->title ? e->title : "");
+    if (e->subtitle) cJSON_AddStringToObject(a, "subtitle", e->subtitle);
+    if (e->summary) cJSON_AddStringToObject(a, "summary", e->summary);
+    if (e->plot) cJSON_AddStringToObject(a, "description", e->plot);
+    return 1;
+}
+
+/* the event of a variant that a dvrEntry without an eventId is for, 0 = none */
+static uint32_t rec_variant_event(const cJSON *m) {
+    const tvch *c = map_get(&chans, (uint32_t) jnum(m, "channel"));
+    const char *v = jstr(m, "variant");
+    for (int i = 0; c && v && i < c->nvev; i++)
+        if (c->vev[i]->start == (int64_t) jnum(m, "start") && !strcmp(c->vev[i]->variant, v)) return c->vev[i]->id;
+    return 0;
 }
 
 /* ---------------- Interface ---------------- */
@@ -855,7 +1159,9 @@ void tvsrc_start(const tvsrc_cfg *c, const tvsrc_actions *a, const tvrec_actions
     act = *a;
     cur = channel;
     last = last_ch;
-    tvrec_cfg rc = {.act = *ra, .channel = rec_channel, .event = rec_event, .schedule = send_schedule,
+    tvrec_cfg rc = {.act = *ra, .channel = rec_channel, .event = rec_event,
+                    .record_args = rec_args, .variant_event = rec_variant_event, .same_variant = same_variant,
+                    .schedule = send_schedule,
                     .http_port = cfg.http_port, .read_only = cfg.dvr_read_only};
     snprintf(rc.host, sizeof(rc.host), "%s", cfg.tvh_host);
     snprintf(rc.user, sizeof(rc.user), "%s", cfg.user);
@@ -868,6 +1174,89 @@ void tvsrc_start(const tvsrc_cfg *c, const tvsrc_actions *a, const tvrec_actions
     mt_log("[tvsrc] HTSP %s:%d as %s, channel %d (previous %d)", h.host, h.port, h.user[0] ? h.user : "anonymous",
            cur, last);
     htsp_start(&h);
+}
+
+int tvsrc_variants(int num, const char **names, int max, const char **def, int *chosen) {
+    const tvch *c = ch_by_num(num);
+    if (!c || !c->nvar) return 0;
+    const char *w = ch_chosen(c);
+    int n = 0;
+    *chosen = -1;
+    *def = c->defvar;
+    for (; n < c->nvar && n < max; n++) {
+        names[n] = c->var[n];
+        if (w == c->var[n]) *chosen = n;
+    }
+    return n;
+}
+
+void tvsrc_set_variant(int num, const char *name) {
+    tvch *c = ch_by_num(num);
+    if (!c) return;
+    char key[32];
+    snprintf(key, sizeof(key), "variant.%d", num);
+    prefs_set(key, name ? cJSON_CreateString(name) : NULL);
+    c->eff_ok = 0;
+    mt_log("[tvsrc] %s: variant %s", c->name ? c->name : "", name ? name : "default");
+    send_groups(); /* the schedule is another one */
+    if (num == cur) play(num, 0);
+}
+
+cJSON *tvsrc_regions(int num, int64_t ws, int64_t dur) {
+    const tvch *c = ch_by_num(num);
+    if (!c || !c->nvar) return NULL;
+    const char *chosen = ch_chosen(c);
+    if (!chosen) chosen = c->defvar;
+    cJSON *l = cJSON_CreateArray();
+    for (int i = 0; i < c->nvar; i++) {
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddNumberToObject(r, "id", c->num);
+        cJSON_AddStringToObject(r, "region", c->var[i]);
+        cJSON_AddBoolToObject(r, "chosen", !strcmp(c->var[i], chosen));
+        cJSON *b = cJSON_AddArrayToObject(r, "broadcasts");
+        int count = 0;
+        tvev *s = variant_sched(c, c->var[i], &count);
+        for (int k = 0; s && k < count && s[k].start < ws + dur; k++)
+            if (s[k].stop > ws) cJSON_AddItemToArray(b, broadcast(&s[k], c->var[i]));
+        free(s);
+        cJSON_AddItemToArray(l, r);
+    }
+    return l;
+}
+
+
+int tvsrc_other_regions(uint32_t id, char *out, size_t n) {
+    out[0] = 0;
+    const tvev *e = ev_by_id(id);
+    const tvch *c = e ? map_get(&chans, e->chid) : NULL;
+    if (!c || !c->nvar || !e->regional) return 0;
+    const char *shown = ch_chosen(c);
+    if (!shown) shown = c->defvar;
+    tvev ev = *e; /* (e is in the schedule built) */
+    int lines = 0;
+    size_t o = 0;
+    for (int i = 0; i < c->nvar; i++) {
+        if (!strcmp(c->var[i], shown)) continue;
+        int count = 0;
+        tvev *s = variant_sched(c, c->var[i], &count);
+        const tvev *at = NULL; /* what shares the most time with the event */
+        int64_t most = 0;
+        for (int k = 0; s && k < count; k++) {
+            int64_t from = s[k].start > ev.start ? s[k].start : ev.start;
+            int64_t to = s[k].stop < ev.stop ? s[k].stop : ev.stop;
+            if (to - from > most) most = to - from, at = &s[k];
+        }
+        if (at && o < n) {
+            time_t t = (time_t) at->start;
+            struct tm tm;
+            localtime_r(&t, &tm);
+            o += (size_t) snprintf(out + o, n - o, "%s%s: %02d:%02d %s", lines ? "\n" : "", c->var[i], tm.tm_hour,
+                                   tm.tm_min, at->title ? at->title : "");
+            lines++;
+        }
+        free(s);
+    }
+    return lines;
 }
 
 int tvsrc_channel(void) { return cur; }
@@ -905,7 +1294,9 @@ void tvsrc_grid(int64_t ws, int64_t dur) {
     }
 }
 
-void tvsrc_schedule(int num) {
+void tvsrc_schedule(int num, const char *region) {
+    sched_num = num;
+    snprintf(sched_region, sizeof(sched_region), "%s", region ? region : "");
     send_schedule(num);
     tvch *c = ch_by_num(num);
     if (c && synced && time(NULL) + 24 * 3600 > horizon) {
@@ -925,6 +1316,22 @@ static void prune(void) {
             ev_delete(e->id);
             n++;
         }
+    }
+    MAP_EACH(chans, i) {
+        tvch *c = chans.v[i];
+        int k = 0;
+        for (int v = 0; v < c->nvev; v++) {
+            tvev *e = c->vev[v];
+            if (e->stop >= t - KEEP_PAST) {
+                c->vev[k++] = e;
+                continue;
+            }
+            map_del(&vevents, e->id);
+            ev_free(e);
+            c->eff_ok = 0;
+            n++;
+        }
+        c->nvev = k;
     }
     if (n) mt_log("[tvsrc] %d old events purged, %zu remain", n, events.n);
 }
@@ -1021,6 +1428,16 @@ void tvsrc_poll(void) {
                 merge_events(j);
                 seq_sched = -1;
                 send_schedule(sched_ch);
+            } else if (seq == seq_var) {
+                tvch *c = map_get(&chans, var_ch);
+                seq_var = -1;
+                if (c && c->nvar) {
+                    /* (an error is not asked for again until tvh has new events) */
+                    c->vhave = var_upd;
+                    if (cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(j, "events"))) vev_apply(c, j);
+                    if (c->num == cur) send_now_next();
+                    var_news = 1;
+                }
             } else if (!svcsrc_reply(seq, j)) {
                 tvrec_reply(seq, j);
             }
@@ -1028,6 +1445,11 @@ void tvsrc_poll(void) {
         cJSON_Delete(j);
     }
     if (synced && changed_dvr) send_groups(); /* recording markers in the open EPG */
+    vev_request();
+    if (var_news && seq_var < 0) { /* once, after the last region asked for */
+        var_news = 0;
+        send_groups();
+    }
     tvrec_poll(synced);
     prune();
 }

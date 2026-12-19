@@ -1016,6 +1016,24 @@ static int set_dvb_ids(player *b, const ts_pmt *pm) {
     return 1;
 }
 
+/* a parameter of the URL, percent-decoded; "" = not there */
+static void url_param(const char *url, const char *name, char *out, size_t n) {
+    size_t l = strlen(name), o = 0;
+    const char *q = strchr(url, '?');
+    out[0] = 0;
+    while (q && (strncmp(q + 1, name, l) || q[1 + l] != '=')) q = strchr(q + 1, '&');
+    for (q = q ? q + l + 2 : ""; *q && *q != '&' && o + 1 < n; q++) {
+        unsigned v;
+        if (*q == '%' && sscanf(q + 1, "%2x", &v) == 1 && q[2]) {
+            out[o++] = (char) v;
+            q += 2;
+        } else {
+            out[o++] = *q;
+        }
+    }
+    out[o] = 0;
+}
+
 /* subscriptionStart -> PMT for on_pmt; side streams to side */
 static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *body, size_t len) {
     cJSON *j = hmsg_parse(body, len);
@@ -1100,6 +1118,11 @@ static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *b
     pm.tsid = (int) cjn(si, "tsid", -1);
     pm.onid = (int) cjn(si, "onid", -1);
     int ids = set_dvb_ids(b, &pm);
+    /* with the regional variant this subscription asked for: the one tvh sends may be another */
+    cJSON *info = cJSON_GetObjectItemCaseSensitive(j, "sourceinfo");
+    char asked[64];
+    url_param(b->url, "variant", asked, sizeof(asked));
+    if (asked[0] && info) cJSON_AddStringToObject(info, "variantAsked", asked);
     if (b->htsp_status) b->htsp_status(chid, "subscriptionStart", j);
     cJSON_Delete(j);
     on_pmt(b, &pm);
@@ -1177,11 +1200,12 @@ static void decode_restart(player *b) {
 }
 
 #define HTSP_STALL_S 10 /* running HTSP subscription without a message for this long: ended (reconnect) */
+
 static void htsp_feeder(player *b) {
-    /* htsp://host:port/<channelId>[?profile=...] or htsp://host:port/s/<service
+    /* htsp://host:port/<channelId>[?profile=...][&variant=...] or htsp://host:port/s/<service
      * uuid> (a service, tvheadend-ng); the subscription goes over the shared HTSP
      * connection (htsp.c), host:port are only in the URL */
-    char host[64] = "", profile[64] = "", svc[40] = "";
+    char host[64] = "", profile[64] = "", variant[64] = "", svc[40] = "";
     int port = 9982;
     unsigned long chid = 0;
     const char *h = b->url + 7, *sl = strchr(h, '/');
@@ -1195,8 +1219,8 @@ static void htsp_feeder(player *b) {
         if (colon) port = atoi(colon + 1);
         if (!strncmp(sl + 1, "s/", 2)) snprintf(svc, sizeof(svc), "%.*s", (int) strcspn(sl + 3, "?&"), sl + 3);
         else chid = strtoul(sl + 1, NULL, 10);
-        const char *q = strstr(sl, "profile=");
-        if (q) snprintf(profile, sizeof(profile), "%.*s", (int) strcspn(q + 8, "&"), q + 8);
+        url_param(sl, "profile", profile, sizeof(profile));
+        url_param(sl, "variant", variant, sizeof(variant));
     }
     if (!host[0] || (!chid && !svc[0])) {
         mt_log("[htsp] unusable URL: %s", b->url);
@@ -1207,7 +1231,7 @@ static void htsp_feeder(player *b) {
     int sid = 0;
     htsp_sub *hs = b->stop  ? NULL
                    : svc[0] ? htsp_sub_open_service(svc, profile, &sid)
-                            : htsp_sub_open((uint32_t) chid, b->htsp_ts_want, profile, &sid);
+                            : htsp_sub_open((uint32_t) chid, variant, b->htsp_ts_want, profile, &sid);
     if (!hs) {
         if (!b->stop) mt_log("[htsp] no connection to tvh %s", host);
         b->state = ST_DONE;
@@ -1219,8 +1243,8 @@ static void htsp_feeder(player *b) {
     pthread_mutex_unlock(&b->lock);
     if (stopping) htsp_sub_cancel(sid);
     if (svc[0]) mt_log("[htsp] subscribe service %s (subscription %d)", svc, sid);
-    else mt_log("[htsp] subscribe channel %lu (subscription %d)%s%s%s after %.1f ms", chid, sid,
-           profile[0] ? " profile " : "", profile, b->htsp_ts_want > 0 ? ", timeshift" : "", sms(b, mt_now_ns()));
+    else mt_log("[htsp] subscribe channel %lu (subscription %d)%s%s%s%s%s after %.1f ms", chid, sid,
+           variant[0] ? " variant " : "", variant, profile[0] ? " profile " : "", profile, b->htsp_ts_want > 0 ? ", timeshift" : "", sms(b, mt_now_ns()));
 
     ts_init(&b->ts, on_pmt, on_pes, b); /* only for ts_select/counters */
     b->state = ST_IDLE;
