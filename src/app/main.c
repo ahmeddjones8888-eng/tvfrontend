@@ -633,7 +633,7 @@ static void radio_update(void) {
     if (on) {
         epg_entry now, next;
         osd_get_nownext(&now, &next);
-        char rt[256], playing[520];
+        char rt[RADIOTEXT_MAX], playing[520];
         int covered = 0;
         sidedata_radiotext(rt, sizeof(rt));
         /* RT+: the song that is on in a line of its own; the RadioText goes

@@ -53,7 +53,7 @@ static int g_ttx_initial; /* broadcaster's start page (hex), 0 = unknown */
 static int g_ait_index = -1;
 /* RDS (tvh: type RDS): the stream and its RadioText (DAB: the dynamic label) */
 static int g_rds_index = -1;
-static char g_radiotext[256];
+static char g_radiotext[RADIOTEXT_MAX];
 static rds_rtplus g_rtplus; /* RT+: the title and the artist of the item that is on */
 static int g_traffic; /* TP (bit 1) and TA (bit 0) of the RDS of the channel */
 static int g_pty = -1;  /* the programme type of the RDS of the channel, -1 none */

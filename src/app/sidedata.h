@@ -41,6 +41,7 @@ int sidedata_has_teletext(void);
 int sidedata_ait_version(void);
 /* the RadioText of the channel (RDS; DAB: its dynamic label) into out, UTF-8;
  * 1 = there is one */
+#define RADIOTEXT_MAX 400 /* a dynamic label of DAB: 128 characters in UTF-8 */
 int sidedata_radiotext(char *out, size_t n);
 
 /* the item that is on (a song), by the RT+ of the channel's RDS: "artist –

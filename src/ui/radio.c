@@ -357,7 +357,7 @@ void radio_set(int number, const char *nm, const char *icon_url, const char *tex
         have_logo = 0;
         ui_image_fetch(logo_url, on_logo, NULL); /* from the cache: right away */
     }
-    char rt[256];
+    char rt[400]; /* (a whole dynamic label of DAB) */
     ui_oneline(rt, sizeof(rt), text ? text : "", sizeof(rt) - 1);
     rt_h = fit_text(rt_l, rt, RT_W, 1, 1, RT_FIT, 4);
     have_rt = rt[0] != 0;
