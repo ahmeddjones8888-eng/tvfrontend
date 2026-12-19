@@ -650,8 +650,8 @@ static void do_load(player *b) {
     }
     if (b->ts_out) {
         tsmux_init(&b->tsm, b->vcodec, with_audio ? b->acodec : ES_NONE);
-        smp_api_prepare_ts();
     }
+    smp_api_set_ts(b->api, b->ts_out);
     smp_api_notify_foreground(b->api);
     mt_log("[player] Load: %s", payload);
     b->t_load_call = mt_now_ns();
@@ -1927,6 +1927,7 @@ static void unload_api(player *b, smp_api *api, cbctx *ctx, int loaded) {
     pthread_mutex_unlock(&b->lock);
     mt_log("[player] Unload() -> %s, UNLOADCOMPLETED %s after %.1f ms", ok ? "ok" : "FAILED",
            done ? "yes" : "NO (timeout)", (mt_now_ns() - t) / 1e6);
+    smp_api_unloaded(api);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1989,6 +1990,7 @@ static void event_cb(int type, int64_t num, const char *str, void *user) {
     case SMP_EV_LOADCOMPLETED:
         b->t_loadcompleted = now;
         mt_log("[player] LOADCOMPLETED after %.1f ms (%.1f ms after Load)", sms(b, now), (now - b->t_load_call) / 1e6);
+        smp_api_loadcompleted(b->api);
         pthread_mutex_lock(&b->lock);
         b->load_completed = 1;
         b->play_issued = 0; /* an earlier Play() can only have been queued */

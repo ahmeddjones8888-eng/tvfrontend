@@ -93,10 +93,20 @@ void smp_api_destroy(smp_api *a);
 
 bool smp_api_notify_foreground(smp_api *a);
 const char *smp_api_media_id(smp_api *a);
-/* before a Load() with "format":"TS": an earlier Load() with "RAW" took away the
- * rank of the element that finds the sound decoder (for the whole process); with
- * sound the pipeline would then never finish loading */
-void smp_api_prepare_ts(void);
+/* The pipeline of the next Load() gets a transport stream ("format":"TS"), or not.
+ * A pipeline changes ranks of GStreamer elements for the whole process and leaves
+ * them so, and the other kind of pipeline then fails:
+ * - "RAW" takes the rank of the element that finds the sound decoder (webOS 26); a
+ *   transport stream with sound would never finish loading. Put back here.
+ * - "TS" takes the rank of the sound sink (webOS 4); every "RAW" pipeline after it
+ *   ends with INT_ERROR 100. Put back by smp_api_unloaded().
+ * With ACB (webOS 4) a transport stream is bound to the video plane only by
+ * smp_api_loadcompleted(): the TV does not know its pipeline before. */
+void smp_api_set_ts(smp_api *a, bool ts);
+/* at LOADCOMPLETED */
+void smp_api_loadcompleted(smp_api *a);
+/* after smp_api_unload(), when the pipeline is gone (UNLOADCOMPLETED) */
+void smp_api_unloaded(smp_api *a);
 
 bool smp_api_load(smp_api *a, const char *payload, smp_event_fn cb, void *user);
 bool smp_api_play(smp_api *a);

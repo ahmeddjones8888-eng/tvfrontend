@@ -129,6 +129,8 @@ struct smp_api {
     bool acb_loaded = false;
     int acb_pending = -1; /* AcbAPI_PlayState, -1 = none */
     int vw = 0, vh = 0;   /* video size from VIDEO_INFO */
+    bool ts = false;      /* the pipeline gets a transport stream (smp_api_set_ts) */
+    bool acb_bound = false, loadcompleted = false; /* of a transport stream: LOADED needs both */
 };
 
 static void acb_request(smp_api *a, AcbAPI_PlayState st) {
@@ -324,23 +326,59 @@ bool smp_api_notify_foreground(smp_api *a) {
 
 const char *smp_api_media_id(smp_api *a) { return a->inner->getMediaID(); }
 
-void smp_api_prepare_ts(void) {
-    const unsigned rank0 = 300; /* decproxy before the first "RAW" pipeline (webOS 26) */
+/* the rank of an element factory, for the whole process; rank >= 0 writes it when
+ * it is `when` now. -1: no pipeline yet, or no such element */
+static int factory_rank(const char *name, int when, int rank) {
+    int r = -1;
     void *g = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_NOLOAD);
-    if (!g) return; /* no pipeline yet */
+    if (!g) return -1;
+    auto inited = reinterpret_cast<int (*)()>(dlsym(g, "gst_is_initialized"));
     auto registry = reinterpret_cast<void *(*)()>(dlsym(g, "gst_registry_get"));
     auto lookup = reinterpret_cast<void *(*)(void *, const char *)>(dlsym(g, "gst_registry_lookup_feature"));
     auto get_rank = reinterpret_cast<unsigned (*)(void *)>(dlsym(g, "gst_plugin_feature_get_rank"));
     auto set_rank = reinterpret_cast<void (*)(void *, unsigned)>(dlsym(g, "gst_plugin_feature_set_rank"));
     auto unref = reinterpret_cast<void (*)(void *)>(dlsym(g, "gst_object_unref"));
-    if (registry && lookup && get_rank && set_rank && unref) {
-        void *f = lookup(registry(), "decproxy");
+    if (inited && inited() && registry && lookup && get_rank && set_rank && unref) {
+        void *f = lookup(registry(), name);
         if (f) {
-            if (get_rank(f) == 0) set_rank(f, rank0);
+            r = static_cast<int>(get_rank(f));
+            if (rank >= 0 && r == when) set_rank(f, static_cast<unsigned>(rank));
             unref(f);
         }
     }
     dlclose(g);
+    return r;
+}
+
+void smp_api_set_ts(smp_api *a, bool ts) {
+    a->ts = ts;
+    /* decproxy before the first "RAW" pipeline (webOS 26) */
+    if (ts) factory_rank("decproxy", 0, 300);
+}
+
+/* acb_mu held */
+static void acb_ts_loaded(smp_api *a) {
+    if (a->acb_loaded || !a->acb_bound || !a->loadcompleted) return;
+    long task = 0;
+    int st = acb.set_state(a->acb, APPSTATE_FOREGROUND, PLAYSTATE_LOADED, &task);
+    mt_log("[acb] %ld: LOADED %d%s", a->acb, st, a->acb_pending >= 0 ? ", then pending state" : "");
+    a->acb_loaded = true;
+    acb_window(a->acb, a->vw, a->vh);
+    if (a->acb_pending >= 0) acb_state(a->acb, static_cast<AcbAPI_PlayState>(a->acb_pending));
+    a->acb_pending = -1;
+}
+
+void smp_api_loadcompleted(smp_api *a) {
+    if (!a->acb || !a->ts) return;
+    std::lock_guard<std::mutex> g(a->acb_mu);
+    a->loadcompleted = true;
+    acb_ts_loaded(a);
+}
+
+void smp_api_unloaded(smp_api *a) {
+    /* the sound sink as it was (GST_RANK_PRIMARY) */
+    if (a->acb && a->ts && factory_rank("audiosink", 0, 256) == 0)
+        mt_log("[acb] %ld: the sound sink has its rank again", a->acb);
 }
 
 bool smp_api_load(smp_api *a, const char *payload, smp_event_fn cb, void *user) {
@@ -354,6 +392,15 @@ bool smp_api_load(smp_api *a, const char *payload, smp_event_fn cb, void *user) 
         bool sink = acb.set_sink_type(a->acb, SINK_TYPE_MAIN);
         bool media = mid && acb.set_media_id(a->acb, mid);
         acb_window(a->acb, 0, 0);
+        if (a->ts) {
+            /* the TV knows a transport stream only when it has loaded: LOADED now is
+             * refused ("Invalid Context"), and the picture is never shown */
+            mt_log("[acb] %ld: mediaId %s - Sink %d, Media %d, LOADED when it has loaded", a->acb, mid ? mid : "?",
+                   sink, media);
+            a->acb_bound = true;
+            acb_ts_loaded(a);
+            return true;
+        }
         int st = acb.set_state(a->acb, APPSTATE_FOREGROUND, PLAYSTATE_LOADED, &task);
         mt_log("[acb] %ld: mediaId %s - Sink %d, Media %d, LOADED %d%s", a->acb, mid ? mid : "?", sink, media, st,
                a->acb_pending >= 0 ? ", then pending state" : "");
