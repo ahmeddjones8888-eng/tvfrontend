@@ -14,12 +14,13 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 <img src="docs/screenshots/teletext.png" width="49%" alt="Teletext">
 <img src="docs/screenshots/hbbtv.jpg" width="49%" alt="HbbTV red-button app">
 <img src="docs/screenshots/radio.png" width="49%" alt="Radio: DAB with the station's slideshow">
+<img src="docs/screenshots/skins.jpg" width="99%" alt="Four of the five skins: Modern, Glass, Contrast and Cinema">
 </p>
 
 ## Features
 
 - **Live TV** with channel banner (now/next, logo, audio and video details), channel groups,
-  digits, previous channel.
+  digits, previous channel; H.264, HEVC and MPEG-2 video.
 - **Radio**: channels without a picture play their sound and show logo, name, RadioText (RDS;
   DAB radio through tvheadend: the dynamic label) and programme on a dark screen that moves now
   and then (OLED).
@@ -77,7 +78,10 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   not pass AC-4 on over HTSP the channel then plays over HTTP, without timeshift, teletext and subtitles.
 - **Regional variants** of a channel (ORF 2, the German third programmes) as a choice within the channel
   instead of many channels, remembered per channel; regional programmes are marked in the guide,
-  which shows all regions one below the other on request (needs tvheadend-ng).
+  which shows all regions one below the other on request (needs tvheadend-ng, see below).
+- **All services** of the server, not only the channels made from them: by orbital position or network,
+  grouped by provider, bouquet, name, transponder or programme type, filtered by kind, encryption and
+  language. OK plays a service, and it can be made a channel from the list (needs tvheadend-ng, see below).
 - **HbbTV** (red button) in a built-in browser, as on a regular HbbTV TV.
 - **Magic Remote**: pointer and scroll wheel, long-press actions.
 - **Phone as remote**: works with the remote app Kore on iOS and Android – TVF shows up
@@ -92,6 +96,10 @@ A firmware update can therefore break parts of it.
 
 **Currently tested on the LG OLED G4 (OLED77G4, webOS 25 and 26) and the LG OLED C8 (OLED77C8,
 webOS 4.4).** Other models and webOS versions are untested.
+
+The regional variants and the list of all services need **tvheadend-ng**, a development branch of
+our tvheadend fork that is not published yet. With any other tvheadend everything else works; the list
+then only says that the server does not offer it.
 
 ## What you need
 
@@ -217,7 +225,7 @@ Optional settings (default server, build options, HbbTV network rules) are descr
 
 In the programme guide **click a programme with the pointer** to record it (or to cancel a timer).
 Red/green scroll the guide by two hours, yellow switches between grid and now/next list, blue shows the
-channel groups. **Hold** OK to record from the selected channel; on a channel with regions it shows
+channel groups; **hold** blue for the list of all services, and again to go back. **Hold** OK to record from the selected channel; on a channel with regions it shows
 a row for each region instead, where OK switches to the region and holding it records from it.
 A phone with Kore can do the same and more (see below).
 
@@ -238,9 +246,20 @@ Wi-Fi/LAN*).
 
 ### Settings
 
-All settings are on the settings page (**hold red**): language, key layout, screen protection, server address and
-login, the profile for radio, traffic announcements of other stations and their volume, radio stations with an HbbTV app, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
-with *Save and restart*.
+All settings are on the settings page (**hold red**). It opens in the list of its sections on the left:
+↑ / ↓ show a section, OK or → goes into it, Back returns to the list and closes the page from there.
+
+| Section | What it holds |
+|---|---|
+| General | Language, key layout, on-screen keyboard (QWERTY, QWERTZ, AZERTY; by default as on the TV), screen protection |
+| Appearance | Size of the lists, hours the guide shows; OK chooses them with the guide in view |
+| Skin | One for all screens, or another one for a group of them |
+| TVheadend | Server search, address, ports and login, profile for radio, traffic announcements of other stations and their volume, radio stations with an HbbTV app |
+| HbbTV | Internet access of the apps, device identification |
+| Kodi remote (Kore) | Name, ports and login |
+| Save | *Save and restart* |
+
+Changed values show in another colour until they are saved. Skins and sizes are seen at once.
 
 ## Troubleshooting
 

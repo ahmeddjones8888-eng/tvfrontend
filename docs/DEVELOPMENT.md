@@ -27,6 +27,10 @@ installation and usage are in the [README](../README.md).
   show. OK long on such a channel in the guide shows a row for each region below it (`tvsrc_regions`),
   what all of them have dimmed; OK on a row switches to the region, OK long records from it. Recordings and series carry the region. If tvh cannot deliver it, it sends another one and
   names it at the start (`sourceinfo.variant`), TVF shows a hint
+* All services (Blue long in the channel list, `svclist.c`, `svcsrc.c`; tvheadend-ng: HTSP `getServices` and
+  the bouquets): orbital position or network (Blue), grouping (Yellow), kind (Red), filters and "make a
+  channel" (Green). A service plays as `htsp://host:port/s/<uuid>`. The view is kept in the prefs (`svc.view`).
+  Any other tvheadend refuses the request; the list then says so
 * Recording dialog (REC, Info/REC in the EPG): record/cancel, series
 * Recordings (green): folders, scheduled, resume; recordings, timers and resume
   positions directly from tvh via HTSP (`tvrec.c`, positions as tvh `playposition`;
