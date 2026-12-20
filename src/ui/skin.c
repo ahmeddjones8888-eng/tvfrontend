@@ -58,7 +58,9 @@ static cJSON *read_json(const char *path, int must) {
 #define Z1 1000
 static int g_size = 100;
 
-static int32_t zoomed(int32_t v, int z) { return z == Z1 ? v : (v * z + (v < 0 ? -Z1 / 2 : Z1 / 2)) / Z1; }
+static int32_t zoomed(int32_t v, int z) {
+    return z == Z1 ? v : (int32_t) (((int64_t) v * z + (v < 0 ? -Z1 / 2 : Z1 / 2)) / Z1);
+}
 
 /* ---------------- Skins ---------------- */
 
@@ -151,6 +153,23 @@ static int color_of(const skin *sk, const char *s, lv_color_t *c, int *alpha) {
     return 0;
 }
 
+static uint32_t be32(const uint8_t *p) { return (uint32_t) p[0] << 24 | (uint32_t) p[1] << 16 | (uint32_t) p[2] << 8 | p[3]; }
+
+/* are the tables of a font file all in it? (stb_truetype does not look: a file cut short would crash) */
+static int font_ok(const uint8_t *d, size_t len) {
+    size_t at = 0;
+    if (len >= 16 && !memcmp(d, "ttcf", 4)) at = be32(d + 12);
+    if (len < 12 || at > len - 12) return 0;
+    size_t n = (size_t) (d[at + 4] << 8 | d[at + 5]);
+    if (!n || n * 16 > len - 12 - at) return 0;
+    for (size_t i = 0; i < n; i++) {
+        const uint8_t *t = d + at + 12 + i * 16;
+        size_t off = be32(t + 8), size = be32(t + 12);
+        if (off > len || size > len - off) return 0;
+    }
+    return 1;
+}
+
 static face *face_of(skin *sk, const char *name) {
     for (skin *k = sk; k; k = k->parent) {
         const cJSON *e = cJSON_GetObjectItemCaseSensitive(sec(k, "fonts"), name);
@@ -164,6 +183,11 @@ static face *face_of(skin *sk, const char *name) {
         snprintf(f->path, sizeof(f->path), "%s", path);
         f->data = read_file(path, &f->len);
         if (!f->data) mt_log("[skin] %s: font %s missing", k->id, path);
+        else if (!font_ok(f->data, f->len)) {
+            mt_log("[skin] %s: font %s is damaged", k->id, path);
+            free(f->data);
+            f->data = NULL;
+        }
         return f;
     }
     mt_log("[skin] %s: no font \"%s\"", sk->id, name);
@@ -181,12 +205,19 @@ static const lv_font_t *symbols(int px, int z) {
 
 #define SMALL_PX 18 /* no text is made smaller than this; what is designed smaller stays as it is */
 
-/* the font of a file in a size (px as drawn); fallback: for the characters it lacks. The fallback is asked for
- * with the same skin and size, so that sweep() keeps or drops both */
+/* a skin uses a font: with it those it falls back on (another skin may have made it, with other ones), so that
+ * sweep() keeps them all */
+static void font_use(const lv_font_t *font, uint32_t bit) {
+    for (; font; font = font->fallback)
+        for (int i = 0; i < g_nfonts; i++)
+            if (g_fonts[i].font == font) g_fonts[i].skins |= bit;
+}
+
+/* the font of a file in a size (px as drawn); fallback: for the characters it lacks */
 static const lv_font_t *font_make(const face *f, int px, int z, uint32_t bit, const lv_font_t *fallback) {
     for (int i = 0; i < g_nfonts; i++) {
         if (g_fonts[i].data != f->data || g_fonts[i].px != px || g_fonts[i].z != z) continue;
-        g_fonts[i].skins |= bit;
+        font_use(g_fonts[i].font, bit);
         return g_fonts[i].font;
     }
     if (g_nfonts == g_capfonts) {
@@ -465,6 +496,7 @@ static void styles_put(skin *sk, lv_obj_t *obj, const cJSON *spec, lv_part_t par
 
 /* the layout of a screen: of the skin, else of one it inherits from */
 static const cJSON *layout_of(skin *sk, const char *screen) {
+    if (strlen(screen) >= sizeof(((layout *) 0)->screen)) return NULL;
     for (skin *k = sk; k; k = k->parent) {
         layout *l;
         for (l = k->layouts; l; l = l->next)
@@ -476,6 +508,11 @@ static const cJSON *layout_of(skin *sk, const char *screen) {
             char path[400];
             snprintf(path, sizeof(path), "%s/%s.json", k->dir, screen);
             l->doc = read_json(path, 0);
+            if (l->doc && !cJSON_IsObject(l->doc)) {
+                mt_log("[skin] %s is not a layout", path);
+                cJSON_Delete(l->doc);
+                l->doc = NULL;
+            }
             l->next = k->layouts;
             k->layouts = l;
         }
@@ -517,6 +554,8 @@ typedef struct node {
     uint8_t loaded;         /* image: there to show */
     uint8_t dyn;            /* x, y, w, h (bits 0-3) come from values */
     uint8_t fitted;         /* label with "fit": a step was chosen for its text */
+    uint8_t busy;           /* image: its "loaded" is being set (what depends on it does not ask anew meanwhile) */
+    char *text;             /* label: as set (LVGL writes the dots into its own) */
     char *lkey;             /* list: the key of its items ("rows", in an item of that list "rows.3.cells") */
     uint32_t if_main, if_ind; /* the "style_if"/"indicator_if" entries applied */
     char *url;              /* image: asked for */
@@ -793,13 +832,41 @@ static void on_image(void *user, const char *url, const lv_image_dsc_t *dsc) {
             if (dsc) lv_image_set_src(n->obj, dsc);
             const char *c = str(n->def, "visible");
             flag(n->obj, LV_OBJ_FLAG_HIDDEN, !n->loaded || (c && !cond_eval(v, n, c, NULL)));
+            n->busy = 1;
             if ((c = str(n->def, "loaded"))) skin_int(v, c, n->loaded); /* for what stands in for the picture */
+            n->busy = 0;
         }
     }
 }
 
-static void cond_styles(skin_view *v, node *n, const char *map, lv_part_t part, uint32_t *applied) {
-    const cJSON *o = cJSON_GetObjectItemCaseSensitive(n->def, map), *e;
+/* is a picture on one of the screens (also on a hidden one, which shows it again)? */
+static int image_in_use(const char *url) {
+    for (const skin_view *v = g_views; v; v = v->next)
+        for (const node *n = v->nodes; n; n = n->next)
+            if (n->url && !strcmp(n->url, url)) return 1;
+    return 0;
+}
+
+/* is one of the styles named in a also named in b? */
+static int styles_meet(const cJSON *a, const cJSON *b) {
+    if (!cJSON_IsString(a) || !cJSON_IsString(b)) return 0;
+    for (const char *p = a->valuestring; *p;) {
+        size_t n = strcspn(p, " ");
+        for (const char *q = b->valuestring; n && *q;) {
+            size_t m = strcspn(q, " ");
+            if (m == n && !strncmp(p, q, n)) return 1;
+            q += m;
+            while (*q == ' ') q++;
+        }
+        p += n;
+        while (*p == ' ') p++;
+    }
+    return 0;
+}
+
+static void cond_styles(skin_view *v, node *n, const char *map, const char *always, lv_part_t part, uint32_t *applied) {
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(n->def, map), *e, *f;
+    const cJSON *base = cJSON_GetObjectItemCaseSensitive(n->def, always);
     uint32_t want = 0;
     int i = 0;
     cJSON_ArrayForEach(e, o) {
@@ -809,10 +876,29 @@ static void cond_styles(skin_view *v, node *n, const char *map, lv_part_t part, 
     if (want == *applied) return;
     /* a later one goes before an earlier one, whichever came first: from the first that changes, all anew */
     uint32_t diff = want ^ *applied, from = diff & (~diff + 1);
+    /* LVGL takes a style away wherever it is on the object: when one that stays has the same one, all are put on anew */
+    int again = 0;
+    i = 0;
+    cJSON_ArrayForEach(e, o) {
+        if (i < 32 && (*applied & (1u << i)) >= from) {
+            int k = 0;
+            again |= styles_meet(e, base);
+            cJSON_ArrayForEach(f, o) {
+                if (k < i && (*applied & (1u << k)) && (1u << k) < from) again |= styles_meet(e, f);
+                k++;
+            }
+        }
+        i++;
+    }
+    if (again) from = 1;
     i = 0;
     cJSON_ArrayForEach(e, o) {
         if (i < 32 && (*applied & (1u << i)) >= from) styles_put(v->sk, n->obj, e, part, 0, n->z);
         i++;
+    }
+    if (again) {
+        styles_put(v->sk, n->obj, base, part, 0, n->z);
+        styles_put(v->sk, n->obj, base, part, 1, n->z);
     }
     i = 0;
     cJSON_ArrayForEach(e, o) {
@@ -863,10 +949,13 @@ static void node_apply(skin_view *v, node *n) {
         const char *cs = str(d, "case");
         if (t && cs && !strcmp(cs, "upper")) upper(t);
         const cJSON *fit = cJSON_GetObjectItemCaseSensitive(d, "fit");
-        if (t && (strcmp(lv_label_get_text(n->obj), t) || (fit && !n->fitted))) {
+        if (t && (!n->text || strcmp(n->text, t) || (fit && !n->fitted))) {
             lv_label_set_text(n->obj, t);
             if (fit) fit_apply(v, n, fit);
             n->fitted = 1;
+            free(n->text);
+            n->text = t;
+            t = NULL;
         }
         free(t);
     }
@@ -896,7 +985,7 @@ static void node_apply(skin_view *v, node *n) {
         else lv_obj_set_height(n->obj, px);
     }
     if (n->type == T_BAR && (s = str(d, "value"))) lv_bar_set_value(n->obj, atoi(lookup(v, n, s)), LV_ANIM_OFF);
-    if (n->type == T_IMAGE && (s = str(d, "src"))) {
+    if (n->type == T_IMAGE && !n->busy && (s = str(d, "src"))) {
         char *u = expand(v, n, s);
         if (u && (!n->url || strcmp(n->url, u))) {
             free(n->url);
@@ -905,7 +994,9 @@ static void node_apply(skin_view *v, node *n) {
             lv_obj_add_flag(n->obj, LV_OBJ_FLAG_HIDDEN);
             lv_image_set_src(n->obj, NULL); /* (the picture before may go from the cache) */
             const char *lk = str(d, "loaded");
+            n->busy = 1;
             if (lk) skin_int(v, lk, 0);
+            n->busy = 0;
             /* "transient": large pictures of which only the last few stay in the cache */
             if (*u && num(cJSON_GetObjectItemCaseSensitive(d, "transient"))) ui_image_fetch_transient(u, on_image, NULL);
             else if (*u) ui_image_fetch(u, on_image, NULL);
@@ -920,8 +1011,8 @@ static void node_apply(skin_view *v, node *n) {
             if (!strcmp(e->string, STATE_NAME[i]))
                 lv_obj_set_state(n->obj, STATE_FLAG[i], cond_eval(v, n, e->valuestring, NULL) != 0);
     }
-    cond_styles(v, n, "style_if", LV_PART_MAIN, &n->if_main);
-    cond_styles(v, n, "indicator_if", LV_PART_INDICATOR, &n->if_ind);
+    cond_styles(v, n, "style_if", "style", LV_PART_MAIN, &n->if_main);
+    cond_styles(v, n, "indicator_if", "indicator", LV_PART_INDICATOR, &n->if_ind);
     if (n->obj != v->root) {
         s = str(d, "visible");
         int on = !s || cond_eval(v, n, s, NULL);
@@ -937,6 +1028,7 @@ static void node_apply(skin_view *v, node *n) {
 typedef struct {
     double zoom;
     int32_t w, h, row_h;
+    uint8_t content; /* bit 0: it is as wide as what is in it, bit 1: as high */
 } room;
 
 /* A measure of a layout: a number; "N%" of the room in the parent; "content"; "fill": the room there is from its place
@@ -948,8 +1040,9 @@ static int32_t size_of(const skin_view *v, const cJSON *e, int32_t all, int32_t 
     *px = -1;
     if (cJSON_IsNumber(e)) return *px = zoomed(e->valueint, z);
     if (n > 1 && s[n - 1] == '%') {
-        if (all >= 0) *px = all * atoi(s) / 100;
-        return lv_pct(atoi(s));
+        int pc = LV_CLAMP(0, atoi(s), 1000);
+        if (all >= 0) *px = (int32_t) ((int64_t) all * pc / 100);
+        return lv_pct(pc);
     }
     if (!strcmp(s, "fill") && all >= 0) return *px = LV_MAX(all - before - after, 0);
     if (!strcmp(s, "row") && row_h > 0) return *px = row_h;
@@ -974,6 +1067,25 @@ static lv_flex_align_t flex_align(const char *s) {
     return LV_FLEX_ALIGN_START;
 }
 
+/* is the node as wide (high) as what is in it? (not when it grows in a row or column, or a value gives the size) */
+static int by_content(const node *n, int high) {
+    const lv_obj_t *o = n->obj;
+    if (n->dyn & (high ? 8 : 4)) return 0;
+    if ((high ? lv_obj_get_style_height(o, LV_PART_MAIN) : lv_obj_get_style_width(o, LV_PART_MAIN)) != LV_SIZE_CONTENT) return 0;
+    const lv_obj_t *p = lv_obj_get_parent(o);
+    if (!p || !lv_obj_get_style_flex_grow(o, LV_PART_MAIN) || lv_obj_get_style_layout(p, LV_PART_MAIN) != LV_LAYOUT_FLEX) return 1;
+    int column = (lv_obj_get_style_flex_flow(p, LV_PART_MAIN) & LV_FLEX_FLOW_COLUMN) != 0;
+    return column != high;
+}
+
+/* a share of a parent that is itself as large as its content: LVGL would lay both out for ever */
+static int32_t share(const skin_view *v, const room *in, int32_t size, int high) {
+    if (!LV_COORD_IS_PCT(size) || !(in->content & (high ? 2 : 1))) return size;
+    mt_log("[skin] %s: \"%s\" in %% of a parent that is as %s as its content, in %s", v->sk->id, high ? "h" : "w",
+           high ? "high" : "wide", v->screen);
+    return LV_SIZE_CONTENT;
+}
+
 /* where and how large: x, y, w, h, align; as a child of a row or column: grow, float */
 static void place(const skin_view *v, node *n, const cJSON *d, const room *in, int z) {
     const cJSON *w = cJSON_GetObjectItemCaseSensitive(d, "w"), *h = cJSON_GetObjectItemCaseSensitive(d, "h");
@@ -981,11 +1093,11 @@ static void place(const skin_view *v, node *n, const cJSON *d, const room *in, i
     int32_t x = zoomed(num(jx), z), y = zoomed(num(jy), z), px;
     lv_obj_t *o = n->obj;
     if (w) {
-        lv_obj_set_width(o, size_of(v, w, in->w, x, zoomed(num(cJSON_GetObjectItemCaseSensitive(d, "right")), z), 0, z, &px));
+        lv_obj_set_width(o, share(v, in, size_of(v, w, in->w, x, zoomed(num(cJSON_GetObjectItemCaseSensitive(d, "right")), z), 0, z, &px), 0));
         n->w = px < 0 ? -1 : LV_MAX(px - lv_obj_get_style_space_left(o, LV_PART_MAIN) - lv_obj_get_style_space_right(o, LV_PART_MAIN), 0);
     }
     if (h) {
-        lv_obj_set_height(o, size_of(v, h, in->h, y, zoomed(num(cJSON_GetObjectItemCaseSensitive(d, "bottom")), z), in->row_h, z, &px));
+        lv_obj_set_height(o, share(v, in, size_of(v, h, in->h, y, zoomed(num(cJSON_GetObjectItemCaseSensitive(d, "bottom")), z), in->row_h, z, &px), 1));
         n->h = px < 0 ? -1 : LV_MAX(px - lv_obj_get_style_space_top(o, LV_PART_MAIN) - lv_obj_get_style_space_bottom(o, LV_PART_MAIN), 0);
     }
     const char *al = str(d, "align");
@@ -1021,7 +1133,7 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
 static void list_fill(skin_view *v, node *ln, int depth) {
     list *l = ln->lkey ? list_find(v, ln->lkey) : NULL;
     const cJSON *ts = cJSON_GetObjectItemCaseSensitive(ln->def, "templates");
-    const room in = {ln->zoom, ln->w, ln->h, ln->row_h};
+    const room in = {ln->zoom, ln->w, ln->h, ln->row_h, (uint8_t) (by_content(ln, 0) | by_content(ln, 1) << 1)};
     for (int i = 0; l && i < l->n; i++) {
         const cJSON *t = cJSON_GetObjectItemCaseSensitive(ts, l->it[i].kind);
         if (!t) t = cJSON_GetObjectItemCaseSensitive(ts, "item");
@@ -1039,7 +1151,17 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
             mt_log("[skin] %s: no layout \"%s\" to include", v->sk->id, inc);
             return NULL;
         }
+        static const cJSON *open[32]; /* the layouts this one is in */
+        static int nopen;
+        for (int i = 0; i < nopen; i++)
+            if (open[i] == sub) {
+                mt_log("[skin] %s: the layout \"%s\" includes itself", v->sk->id, inc);
+                return NULL;
+            }
+        if (nopen == 32) return NULL;
+        open[nopen++] = sub;
         node *n = build(v, sub, parent, owner, li, ii, depth + 1, in);
+        nopen--;
         if (n) place(v, n, d, in, Z1 + (int) lround((g_size - 100) * 10 * in->zoom));
         return n;
     }
@@ -1150,9 +1272,11 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
             span_style(v->sk, lv_span_get_style(lv_spangroup_add_span(n->obj)), cJSON_GetObjectItemCaseSensitive(sp, "style"), n->z);
     }
     const cJSON *c;
-    const room mine = {n->zoom, n->w, n->h, 0};
-    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "children")) build(v, c, n->obj, owner, li, ii, depth + 1, &mine);
-    if (n->type == T_LIST) list_fill(v, n, depth);
+    const room mine = {n->zoom, n->w, n->h, 0, (uint8_t) (by_content(n, 0) | by_content(n, 1) << 1)};
+    const cJSON *fixed = cJSON_GetObjectItemCaseSensitive(d, "children");
+    if (n->type == T_LIST && fixed) mt_log("[skin] %s: a list in %s has \"children\": not shown", v->sk->id, v->screen);
+    else cJSON_ArrayForEach(c, fixed) build(v, c, n->obj, owner, li, ii, depth + 1, &mine);
+    if (n->type == T_LIST) list_fill(v, n, depth); /* (what is in it is its items only: list_clean) */
     if (n->type == T_IMAGE && pic_get(v, str(d, "picture"))) lv_image_set_src(n->obj, pic_get(v, str(d, "picture")));
     node_apply(v, n);
     return n;
@@ -1166,6 +1290,7 @@ static int owned_by(const node *n, const node *ln) {
 
 static void node_free(node *n) {
     free(n->url);
+    free(n->text);
     free(n->lkey);
     free(n);
 }
@@ -1202,7 +1327,7 @@ static void view_build(skin_view *v) {
     v->sk = skin_for(v->screen);
     v->def = v->sk ? layout_of(v->sk, v->screen) : NULL;
     if (!v->def) return;
-    const room screen = {0, lv_display_get_horizontal_resolution(NULL), lv_display_get_vertical_resolution(NULL), 0};
+    const room screen = {0, lv_display_get_horizontal_resolution(NULL), lv_display_get_vertical_resolution(NULL), 0, 0};
     node *n = build(v, v->def, v->parent, NULL, 0, 0, 0, &screen);
     if (!n) return;
     v->root = n->obj;
@@ -1580,24 +1705,37 @@ static int by_name(const void *a, const void *b) {
     return cx != cy ? cy - cx : strcmp(x->name, y->name);
 }
 
+static void skin_read(const char *dir, const char *id) {
+    skin *sk = &g_skins[g_nskins];
+    memset(sk, 0, sizeof(*sk));
+    snprintf(sk->id, sizeof(sk->id), "%.*s", (int) sizeof(sk->id) - 1, id);
+    snprintf(sk->dir, sizeof(sk->dir), "%s/%.31s", dir, id);
+    char path[400];
+    snprintf(path, sizeof(path), "%s/skin.json", sk->dir);
+    sk->doc = read_json(path, 0);
+    if (!cJSON_IsObject(sk->doc)) {
+        cJSON_Delete(sk->doc);
+        sk->doc = NULL;
+        return;
+    }
+    const char *nm = str(sk->doc, "name");
+    snprintf(sk->name, sizeof(sk->name), "%s", nm ? nm : sk->id);
+    g_nskins++;
+}
+
 static void skins_read(void) {
     char dir[300];
     snprintf(dir, sizeof(dir), "%s/skins", g_res);
+    skin_read(dir, "classic"); /* first: what all others fall back on */
     DIR *d = opendir(dir);
     struct dirent *e;
-    while (d && (e = readdir(d)) && g_nskins < MAX_SKINS) {
-        if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(g_skins[0].id)) continue;
-        skin *sk = &g_skins[g_nskins];
-        memset(sk, 0, sizeof(*sk));
-        snprintf(sk->id, sizeof(sk->id), "%.*s", (int) sizeof(sk->id) - 1, e->d_name);
-        snprintf(sk->dir, sizeof(sk->dir), "%s/%.31s", dir, e->d_name);
-        char path[400];
-        snprintf(path, sizeof(path), "%s/skin.json", sk->dir);
-        sk->doc = read_json(path, 0);
-        if (!sk->doc) continue;
-        const char *nm = str(sk->doc, "name");
-        snprintf(sk->name, sizeof(sk->name), "%s", nm ? nm : sk->id);
-        g_nskins++;
+    while (d && (e = readdir(d))) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(g_skins[0].id) || !strcmp(e->d_name, "classic")) continue;
+        if (g_nskins == MAX_SKINS) {
+            mt_log("[skin] more than %d skins: the others are not there", MAX_SKINS);
+            break;
+        }
+        skin_read(dir, e->d_name);
     }
     if (d) closedir(d);
     qsort(g_skins, (size_t) g_nskins, sizeof(skin), by_name);
@@ -1621,6 +1759,7 @@ static void skins_read(void) {
 
 void skin_init(const char *res_dir) {
     snprintf(g_res, sizeof(g_res), "%s", res_dir);
+    ui_image_in_use(image_in_use);
     skins_read();
 }
 
@@ -1648,16 +1787,30 @@ void skin_size(int percent) {
     percent = LV_CLAMP(50, percent, 200);
     if (percent == g_size) return;
     g_size = percent;
-    for (skin_view *v = g_views; v; v = v->next)
-        if (!v->root || cJSON_GetObjectItemCaseSensitive(v->def, "zoom")) view_build(v);
+    for (skin_view *v = g_views; v; v = v->next) {
+        int zoom = !v->root;
+        for (const node *n = v->nodes; n && !zoom; n = n->next) zoom = n->zoom > 0;
+        if (zoom) view_build(v);
+    }
     sweep();
+}
+
+/* the one dropped last first: each gets its place among the others back */
+static void build_back(skin_view *v) {
+    if (!v) return;
+    build_back(v->next);
+    view_build(v);
 }
 
 void skin_reload(void) {
     for (skin_view *v = g_views; v; v = v->next) view_drop(v);
     sweep();
+    if (!g_nfonts) { /* the font files are read again too */
+        for (int i = 0; i < g_nfaces; i++) free(g_faces[i].data);
+        g_nfaces = 0;
+    }
     for (int i = 0; i < g_nskins; i++) skin_free(&g_skins[i]);
     g_nskins = 0;
     skins_read();
-    for (skin_view *v = g_views; v; v = v->next) view_build(v);
+    build_back(g_views);
 }

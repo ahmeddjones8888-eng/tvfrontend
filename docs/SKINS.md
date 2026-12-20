@@ -108,7 +108,7 @@ A layout is a tree of nodes. Every node is an object:
 |---|---|
 | `type` | `box` (default), `label`, `rich`, `image`, `bar`, `spinner`, `list` |
 | `id` | a name the code may look the widget up by (the banner: `bar`, `seek`) |
-| `x`, `y`, `w`, `h` | pixels (the screen is 1920x1080), `"content"`, `"50%"` of the parent, `"fill"` (`w`, `h`: from `x`/`y` on all the room in the parent, less `right`/`bottom`), or a template with a value in it (`"{x}"`: pixels the code gives, followed as the value changes) |
+| `x`, `y`, `w`, `h` | pixels (the screen is 1920x1080) or a template with a value in it (`"{x}"`: pixels the code gives, followed as the value changes); `w` and `h` also `"content"`, `"50%"` of the parent or `"fill"` (from `x`/`y` on all the room in the parent, less `right`/`bottom`). A share of a parent that is itself as large as its content (no size, or `"content"`, and no `grow` in that direction) is taken as `"content"`, with a line in the log: LVGL could not lay the two out |
 | `align` | `top_left`, `top_mid`, `top_right`, `left_mid`, `center`, `right_mid`, `bottom_left`, `bottom_mid`, `bottom_right`; `x`/`y` are then offsets |
 | `right`, `bottom` | what `"fill"` leaves free after it |
 | `zoom` | the share (0 to 1) of the size of the lists this node and what is in it go along with, see "Sizes" |
@@ -122,14 +122,15 @@ A layout is a tree of nodes. Every node is an object:
 | `states` | `{"focused": condition, ...}`: states that are set while it holds |
 | `visible` | a condition |
 | `scroll` | `true`: what does not fit is scrolled to when the code asks for an item to be seen (the group selection) |
-| `children` | nodes |
-| `include` | the name of another layout file of the skin in place of this node; `x`, `y`, `align` here move it |
+| `children` | nodes (not in a `list`: what is in it are its items) |
+| `include` | the name (shorter than 32 characters) of another layout file of the skin in place of this node; `x`, `y`, `align` here move it. A layout that includes itself, also over others, is not built |
 
 By type:
 
-- `label`: `text` (a template), `long` = `dots` (default: cut with "..."),
-  `scroll`, `clip`, `wrap`; `lines` (how many, with `dots`) or `max_lines` (as
-  high as its text, up to so many); `case` = `upper`. `fit` =
+- `label`: `text` (a template), `long` = `dots` (cut with "..."), `scroll`,
+  `clip`, `wrap`; `lines` (how many, with `dots`, `scroll`, `clip`; default 1)
+  or `max_lines` (as high as its text, up to so many). Without `long`, or with
+  `wrap`, the label wraps its text and grows with it. `case` = `upper`. `fit` =
   `[{"font": "34 bold", "lines": 2}, {"font": "28 bold", "lines": 3}]`: steps
   the text goes through until it has room in the width `w` (a number); what is
   too long for the last one ends in dots. Such a label is as wide as its text,
@@ -141,7 +142,9 @@ By type:
 - `image`: `src` (a template for a URL), `fit` = `contain` (default), `cover`,
   `stretch`, `center`; `loaded` = the name of a value the engine sets to 1 while
   the picture is there and to 0 while it is not (no URL, still loading, failed) -
-  for what stands in for it: `"visible": "!logo.ok"`. An image without its
+  for what stands in for it: `"visible": "!logo.ok"`; it is one value for the
+  screen (in the template of a list: the picture answered last decides for all
+  items), and `src` does not use it. An image without its
   picture is not shown. `transient`: true for large pictures that change often
   (only the last few stay in memory). `picture` instead of `src`: a picture the
   code has itself, by its name (`slide` of the radio screen).
@@ -160,6 +163,8 @@ The root node may have `params`: numbers the code of the screen lays things
 out by (see the values of the screen, and "Sizes" for those that come of a
 list), and `show` and `hide`: `{"ms": 200, "fade": true, "x": 0,
 "y": 36}` - the view fades and/or moves in from that offset (and out to it).
+Opacity and translation of the root belong to showing and hiding: a style of
+the root does not set them.
 
 ### Sizes
 

@@ -199,13 +199,17 @@ void ui_image_fetch(const char *url, ui_image_cb cb, void *user) { fetch_ex(url,
 
 void ui_image_fetch_transient(const char *url, ui_image_cb cb, void *user) { fetch_ex(url, cb, user, 1); }
 
-/* transient entries: free the oldest beyond TRANSIENT_MAX (new ones
- * go to the front of the list) - whoever shows them has switched before */
+static int (*g_in_use)(const char *url);
+
+void ui_image_in_use(int (*cb)(const char *url)) { g_in_use = cb; }
+
+/* transient entries: free the oldest beyond TRANSIENT_MAX (new ones go to the front of the list), but none that is
+ * shown: the answers do not come in the order of the questions */
 static void transient_trim(void) {
     int n = 0;
     for (img_entry **pp = &g_cache; *pp;) {
         img_entry *e = *pp;
-        if (e->transient && ++n > TRANSIENT_MAX) {
+        if (e->transient && ++n > TRANSIENT_MAX && !(g_in_use && g_in_use(e->url))) {
             *pp = e->next;
             lv_image_cache_drop(&e->dsc);
             free(e->data);

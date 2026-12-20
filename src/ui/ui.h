@@ -35,9 +35,9 @@ const lv_font_t *ui_font(int px, int bold);
 typedef void (*ui_image_cb)(void *user, const char *url, const lv_image_dsc_t *dsc);
 void ui_image_fetch(const char *url, ui_image_cb cb, void *user);
 /* like ui_image_fetch, but only the last few stay in the cache (large
- * EPG images): whoever shows such an image must switch to another one
- * before the next fetch */
+ * EPG images), and those that ui_image_in_use says are shown */
 void ui_image_fetch_transient(const char *url, ui_image_cb cb, void *user);
+void ui_image_in_use(int (*cb)(const char *url));
 /* load images whose URL starts with url_prefix (tvh web server) with this login
  * (Digest/Basic after 401); set before the first fetch */
 void ui_image_login(const char *url_prefix, const char *user, const char *pass);
