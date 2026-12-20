@@ -174,13 +174,16 @@ static void build_rows(void) {
     }
 }
 
+/* the selection in the list, and the page where it is (a page may have fewer rows than before) */
 static void clamp_scroll(void) {
     int max = g_nch - g_rows;
     if (max < 0) max = 0;
     if (scroll > max) scroll = max;
-    if (scroll < 0) scroll = 0;
     if (sel > g_nch - 1) sel = g_nch - 1;
     if (sel < 0) sel = 0;
+    if (sel >= scroll + g_rows) scroll = sel - g_rows + 1;
+    if (sel < scroll) scroll = sel;
+    if (scroll < 0) scroll = 0;
 }
 
 static void free_data(void) {
@@ -537,7 +540,7 @@ static void page_up(void) {
 }
 
 static void page_down(void) {
-    if (!g_msg) return;
+    if (!g_nch) return;
     int max = g_nch - 1;
     sel = sel + g_rows < max ? sel + g_rows : max;
     int smax = g_nch - g_rows > 0 ? g_nch - g_rows : 0;
@@ -681,6 +684,7 @@ void epg_on_grid(cJSON *msg) {
     clamp_scroll();
     mt_log("[epg] %d rows, %d groups, window from %ld", g_nch, g_ngrp, (long) jnum(msg, "start"));
     if (vis) {
+        if (popup && popup_idx >= g_ngrp) popup_idx = g_ngrp ? g_ngrp - 1 : 0;
         if (popup) popup_render();
         render();
     }

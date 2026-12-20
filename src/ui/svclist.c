@@ -547,9 +547,9 @@ static void built(skin_view *v, void *user) {
     (void) user;
     page = skin_param(v, "rows", 10);
     if (page < 1 || page > MAX_ROWS) page = 10;
-    if (!vl || !vis) return;
+    if (!vl) return;
     clamp_scroll();
-    render();
+    if (vis) render();
     if (popup) skin_item_show(v, "groups", popup_idx);
 }
 

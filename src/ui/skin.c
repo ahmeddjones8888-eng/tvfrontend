@@ -1380,6 +1380,9 @@ int skin_item_at(skin_view *v, const char *key, int x, int y) {
     node *ln = list_node(v, key);
     if (!ln) return -1;
     lv_obj_update_layout(ln->obj);
+    /* (what is scrolled out of its box is not there) */
+    for (lv_obj_t *p = ln->obj; p && p != v->root; p = lv_obj_get_parent(p))
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) && !ui_hit(p, x, y)) return -1;
     int n = (int) lv_obj_get_child_count(ln->obj);
     for (int i = 0; i < n; i++)
         if (ui_hit(lv_obj_get_child(ln->obj, i), x, y)) return i;

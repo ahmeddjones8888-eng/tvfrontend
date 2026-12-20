@@ -48,7 +48,9 @@ static void place(lv_obj_t *bg, lv_obj_t *card) {
         lv_obj_align(card, LV_ALIGN_TOP_MID, 0, y);
         return;
     }
+    int32_t w = lv_obj_get_width(card), right = lv_obj_get_width(bg) - margin;
     if (card_y + h > end) card_y = end - h; /* grew: stay on the screen */
+    if (card_x + w > right) card_x = right - w;
     lv_obj_align(card, LV_ALIGN_TOP_LEFT, card_x, card_y); /* not set_pos: that keeps the centring */
 }
 

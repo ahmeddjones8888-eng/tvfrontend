@@ -851,6 +851,7 @@ void settings_close(void) {
 }
 
 int settings_visible(void) { return vis; }
+int settings_looking(void) { return looking; }
 
 int settings_key(int key) {
     if (!settings_visible()) return 0;

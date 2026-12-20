@@ -49,6 +49,7 @@ void settings_open_at(const char *key, const char *note);
 void settings_servers(const settings_server *s, int n);
 void settings_close(void);
 int settings_visible(void);
+int settings_looking(void); /* the guide is in view for a choice (act.guide): it stays open */
 
 /* keys (app_key from keys.h); open: consumes everything, also repeats of
  * the arrow keys */

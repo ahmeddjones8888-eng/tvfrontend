@@ -1161,7 +1161,7 @@ static void on_play(const tvsrc_play_info *p) {
     if (ch != aoff_channel) aoff_load(ch);
     app.now_stop = now->stop;
     app.nn_requested = 0;
-    epg_close();
+    if (!settings_looking()) epg_close();
     osd_set_channel(ch, label, p->icon);
     snprintf(app.icon, sizeof(app.icon), "%s", p->icon ? p->icon : "");
     osd_set_nownext(now, next);
@@ -1226,7 +1226,7 @@ static void app_play_recording(cJSON *item) {
     subs_set_source(0, 0);
     aoff_load(0);
     ttx_set_source(0);
-    epg_close();
+    if (!settings_looking()) epg_close();
     recbrowser_close();
     recdlg_close();
     choice_close();
@@ -3211,7 +3211,7 @@ int main(int argc, char *argv[]) {
                     }
                     for (int n = 0; n < (y < 0 ? -y : y) && n < 5; n++) on_wheel(y > 0 ? 1 : -1);
                 } else if ((e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) &&
-                           e.button.button == SDL_BUTTON_LEFT) {
+                           e.button.button == SDL_BUTTON_LEFT && !cursor_unwanted()) {
                     int dn = e.type == SDL_MOUSEBUTTONDOWN;
                     if (app.click_logged < 8) {
                         app.click_logged++;
