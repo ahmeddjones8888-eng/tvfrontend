@@ -766,6 +766,21 @@ static int audio_rank(const player *b, const ts_es *e) {
 
 static void stream_change_restart(player *b);
 
+/* the tracks whose layout is not known yet (other_track_layout) */
+static void layouts_wanted(player *b, const ts_pmt *pmt) {
+    b->layout_bits = 0;
+    for (int i = 0; i < pmt->n; i++)
+        if (es_is_audio(pmt->es[i].codec) && pmt->es[i].pid >= 0 && pmt->es[i].pid < 64)
+            b->layout_bits |= 1ULL << pmt->es[i].pid;
+}
+
+/* is a stream of that PID and codec in the PMT? (none wanted: yes) */
+static int pmt_has(const ts_pmt *pmt, int pid, es_codec codec) {
+    for (int i = 0; i < pmt->n; i++)
+        if (pmt->es[i].pid == pid && pmt->es[i].codec == codec) return 1;
+    return pid < 0;
+}
+
 static void on_pmt(void *user, const ts_pmt *pmt) {
     player *b = user;
     if (!b->t_pmt) b->t_pmt = mt_now_ns();
@@ -788,6 +803,14 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
         }
     }
     int apid = (b->audio_enabled && ai >= 0 && best >= 0) ? pmt->es[ai].pid : -1;
+    /* a transport stream over HTTP whose PMT changes as it plays, or a recording of such a service (tvh writes the
+     * new streams into the same file): what plays may have moved to other PIDs */
+    if (b->state != ST_IDLE && b->state != ST_DONE && !b->rejoin && !b->hls_mode && b->have_pmt &&
+        (!pmt_has(pmt, b->vpid, b->vcodec) || !pmt_has(pmt, b->apid, b->acodec))) {
+        mt_log("[ts] PMT change: video PID %d or audio PID %d is gone", b->vpid, b->apid);
+        if (b->state == ST_FEEDING && b->loaded && !b->radio && !b->pcm_mode) b->rejoin = 1;
+        else if (b->state != ST_WAIT_KEY) stream_change_restart(b);
+    }
     if (b->rejoin) {
         /* new streams within the subscription: with the same codecs the
          * pipeline goes on from the next keyframe (rejoin_pes) */
@@ -804,7 +827,9 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
             b->n_http = 0;
             b->have_pmt = 1;
             b->cur_apid = b->apid;
+            b->immersive[0] = 0;
             pthread_mutex_unlock(&b->lock);
+            layouts_wanted(b, pmt);
             ts_select(&b->ts, b->vpid, b->apid);
             q_clear(b);
             b->rejoin_aok = 0;
@@ -846,10 +871,7 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
     b->have_pmt = 1;
     b->cur_apid = b->apid;
     pthread_mutex_unlock(&b->lock);
-    b->layout_bits = 0;
-    for (int i = 0; i < pmt->n; i++)
-        if (es_is_audio(pmt->es[i].codec) && pmt->es[i].pid >= 0 && pmt->es[i].pid < 64)
-            b->layout_bits |= 1ULL << pmt->es[i].pid;
+    layouts_wanted(b, pmt);
     ts_select(&b->ts, b->vpid, b->apid);
     b->state = ST_WAIT_KEY;
 }
@@ -938,8 +960,12 @@ static void rejoin_pes(player *b, int video, const uint8_t *data, size_t len, in
                     mt_log("[player] stream change: audio %d Hz instead of %d Hz - new pipeline", ai.sample_rate,
                            b->ainfo.sample_rate);
                     ts_pmt pm = b->cur_pmt;
+                    int n_http = b->n_http; /* (merged since) */
                     stream_change_restart(b);
                     on_pmt(b, &pm);
+                    pthread_mutex_lock(&b->lock);
+                    b->n_http = n_http;
+                    pthread_mutex_unlock(&b->lock);
                     return;
                 }
                 b->rejoin_aok = 1;
@@ -955,7 +981,7 @@ static void rejoin_pes(player *b, int video, const uint8_t *data, size_t len, in
         return;
     }
     int64_t now = mt_now_ns();
-    int64_t gap = b->last_vfeed_at ? now - b->last_vfeed_at : 0;
+    int64_t gap = b->last_vfeed_at && !b->vod ? now - b->last_vfeed_at : 0; /* (a file waits for the player) */
     int64_t at = b->max_fed_vpts_ns + gap;
     b->base90 = (pts - at * 9 / 100000) & PTS_MASK;
     b->vmin_ns = at; /* the leading pictures of an open GOP reference the old stream */
@@ -1292,7 +1318,9 @@ static void htsp_status_msg(player *b, unsigned long chid, const char *method, c
 static void unload_api(player *b, smp_api *api, cbctx *ctx, int loaded);
 
 /* Timeshift skip (HTSP): new pipeline, the connection stays. Tracks,
- * codecs and audio info remain valid; from the next keyframe on like a start */
+ * codecs and audio info remain valid; from the next keyframe on like a start.
+ * Right after a start there is no API object yet: play_session still unloads
+ * the pipeline before and makes the new one itself then */
 static void decode_restart(player *b, const char *why) {
     int64_t t = mt_now_ns();
     pthread_mutex_lock(&b->lock);
@@ -1310,12 +1338,15 @@ static void decode_restart(player *b, const char *why) {
      * pipeline is unloaded */
     b->t_first_byte = b->resumed_at = t;
     pthread_mutex_unlock(&b->lock);
-    api_drain(b); /* the main thread (pause, window) may be using it right now */
-    unload_api(b, old, old_ctx, old_loaded);
-    smp_api_destroy(old);
-    free(old_ctx);
-    smp_api *api = smp_api_create();
-    if (api) smp_api_notify_foreground(api);
+    smp_api *api = NULL;
+    if (old) {
+        api_drain(b); /* the main thread (pause, window) may be using it right now */
+        unload_api(b, old, old_ctx, old_loaded);
+        smp_api_destroy(old);
+        free(old_ctx);
+        api = smp_api_create();
+        if (api) smp_api_notify_foreground(api);
+    }
     q_clear(b);
     mpa_pcm_free(b->mpa);
     b->mpa = NULL;
@@ -1334,10 +1365,12 @@ static void decode_restart(player *b, const char *why) {
     b->t_first_byte = b->t_http = t;
     b->paused = 0;
     b->resumed_at = t;
-    pthread_mutex_lock(&b->lock);
-    b->api = api;
-    pthread_cond_broadcast(&b->cond);
-    pthread_mutex_unlock(&b->lock);
+    if (old) {
+        pthread_mutex_lock(&b->lock);
+        b->api = api;
+        pthread_cond_broadcast(&b->cond);
+        pthread_mutex_unlock(&b->lock);
+    }
     mt_log("[player] decoder restarted after %.1f ms (%s)", (mt_now_ns() - t) / 1e6, why);
 }
 
@@ -1975,11 +2008,11 @@ static void event_cb(int type, int64_t num, const char *str, void *user) {
     int64_t now = mt_now_ns();
     if (!ev_has_str(type)) str = NULL;
     if (type == SMP_EV_UNLOADCOMPLETED) {
+        mt_log("[player] UNLOADCOMPLETED (session %d)", ctx->gen);
         pthread_mutex_lock(&b->lock);
-        ctx->unloaded = 1;
+        ctx->unloaded = 1; /* whoever waits for it frees ctx */
         pthread_cond_broadcast(&b->cond);
         pthread_mutex_unlock(&b->lock);
-        mt_log("[player] UNLOADCOMPLETED (session %d)", ctx->gen);
         return;
     }
     if (ctx->gen != __atomic_load_n(&b->gen, __ATOMIC_ACQUIRE)) return; /* old pipeline */
@@ -2003,10 +2036,17 @@ static void event_cb(int type, int64_t num, const char *str, void *user) {
     case SMP_EV_LOADCOMPLETED:
         b->t_loadcompleted = now;
         mt_log("[player] LOADCOMPLETED after %.1f ms (%.1f ms after Load)", sms(b, now), (now - b->t_load_call) / 1e6);
-        smp_api_loadcompleted(b->api);
+        {
+            smp_api *api = api_get(b, 0, ctx->gen);
+            if (!api) return; /* (torn down meanwhile) */
+            smp_api_loadcompleted(api);
+            api_put(b, api);
+        }
         pthread_mutex_lock(&b->lock);
-        b->load_completed = 1;
-        b->play_issued = 0; /* an earlier Play() can only have been queued */
+        if (ctx->gen == b->gen) {
+            b->load_completed = 1;
+            b->play_issued = 0; /* an earlier Play() can only have been queued */
+        }
         pthread_mutex_unlock(&b->lock);
         ensure_playing(b, ctx->gen);
         return;

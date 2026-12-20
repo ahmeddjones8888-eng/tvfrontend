@@ -86,9 +86,9 @@ int livehttp_choose(const player_track *t) {
     cJSON_AddStringToObject(p, "lang", t->lang);
     cJSON_AddNumberToObject(p, "type", t->type);
     cJSON_AddStringToObject(p, "codec", t->codec);
+    if (!was || (on && t->pid != L.pid)) L.played = L.given_up = 0; /* a new try */
     L.on = on;
     L.pid = on ? t->pid : 0;
-    if (!was) L.played = L.given_up = 0; /* a new try */
     cJSON_Delete(L.pending);
     L.pending = NULL;
     if (on) {
