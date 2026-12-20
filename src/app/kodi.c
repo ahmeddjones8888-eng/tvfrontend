@@ -872,20 +872,21 @@ static int has(const cJSON *props, const char *p) {
     return 0;
 }
 
-static void local_time(int64_t t, char *out, size_t n) {
+/* times are in UTC, as from Kodi: Kore converts them to the time zone of the phone */
+static void utc_time(int64_t t, char *out, size_t n) {
     if (!t) {
         out[0] = 0;
         return;
     }
     time_t tt = (time_t) t;
-    struct tm lt;
-    localtime_r(&tt, &lt);
-    strftime(out, n, "%Y-%m-%d %H:%M:%S", &lt);
+    struct tm u;
+    gmtime_r(&tt, &u);
+    strftime(out, n, "%Y-%m-%d %H:%M:%S", &u);
 }
 
 static void add_time(cJSON *o, const char *k, int64_t t) {
     char b[32];
-    local_time(t, b, sizeof(b));
+    utc_time(t, b, sizeof(b));
     cJSON_AddStringToObject(o, k, b);
 }
 
