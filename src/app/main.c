@@ -1919,7 +1919,7 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.keyboard")) snprintf(out, n, "auto");
     else if (!strcmp(key, "ui.size")) snprintf(out, n, "normal");
     else if (!strcmp(key, "ui.guide_span")) snprintf(out, n, "3");
-    else if (!strcmp(key, "ui.skin")) snprintf(out, n, "classic");
+    else if (!strcmp(key, "ui.skin")) snprintf(out, n, SKIN_DEFAULT);
     else if (!strncmp(key, "ui.skin.", 8)) snprintf(out, n, "auto");
     else if (!strcmp(key, "radio.ta")) snprintf(out, n, "switch");
     else if (!strcmp(key, "radio.ta_volume")) snprintf(out, n, "0");

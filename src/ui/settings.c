@@ -615,14 +615,14 @@ static void span_apply(const char *value) {
     epg_span(h >= 2 && h <= 4 ? h : 3);
 }
 
-/* what is stored of the looks takes effect: size, span of the guide, skins (else "classic" and no choice of a group) */
+/* what is stored of the looks takes effect: size, span of the guide, skins (else SKIN_DEFAULT and no choice of a group) */
 void settings_looks_apply(void) {
     const cJSON *l = prefs_get(SIZE_KEY);
     size_apply(cJSON_IsString(l) ? l->valuestring : "");
     l = prefs_get(SPAN_KEY);
     span_apply(cJSON_IsString(l) ? l->valuestring : "");
     const cJSON *v = prefs_get(SKIN_KEY);
-    skin_select(NULL, cJSON_IsString(v) ? v->valuestring : "classic");
+    skin_select(NULL, cJSON_IsString(v) ? v->valuestring : NULL);
     for (int g = 0; skin_group(g); g++) {
         char key[64];
         snprintf(key, sizeof(key), SKIN_KEY ".%s", skin_group(g));

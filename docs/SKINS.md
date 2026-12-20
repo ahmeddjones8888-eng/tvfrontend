@@ -11,7 +11,7 @@ cover, apart). The skins that come with TVF: **Classic** (the look TVF had
 before there were skins; only the settings are arranged anew, with their
 sections on the left), **Modern** (its arrangement with a look of today: a
 skin of styles only, the layouts are Classic's), **Glass**, **Contrast** and
-**Cinema**.
+**Cinema**. Cinema is used until another one is chosen.
 
 ## Choosing a skin
 

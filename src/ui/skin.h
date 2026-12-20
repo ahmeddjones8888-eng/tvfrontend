@@ -27,6 +27,9 @@ typedef void (*skin_built_cb)(skin_view *v, void *user);
 /* res_dir: the directory with skins/. Reads the skins there are. */
 void skin_init(const char *res_dir);
 
+/* the skin of all screens as long as no other one is chosen */
+#define SKIN_DEFAULT "cinema"
+
 /* the skins there are, "classic" first */
 int skin_count(void);
 const char *skin_id(int i);
@@ -34,7 +37,8 @@ const char *skin_name(int i);
 
 /* choose the skin of a group of screens (skin_group()), or of all screens
  * without a choice of their own (group NULL). id NULL/"" = no choice of its
- * own (group) or "classic" (all). The views concerned are built anew. */
+ * own (group) or SKIN_DEFAULT (all; "classic" if it is missing). The views
+ * concerned are built anew. */
 void skin_select(const char *group, const char *id);
 /* the groups a skin can be chosen for, NULL after the last */
 const char *skin_group(int i);

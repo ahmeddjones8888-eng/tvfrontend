@@ -1775,7 +1775,8 @@ static void rebuild_all(void) {
 
 void skin_select(const char *group, const char *id) {
     if (!group) {
-        snprintf(g_all, sizeof(g_all), "%s", id && *id && skin_find(id) ? id : "classic");
+        if (!id || !*id || !skin_find(id)) id = skin_find(SKIN_DEFAULT) ? SKIN_DEFAULT : "classic";
+        snprintf(g_all, sizeof(g_all), "%s", id);
     } else {
         for (int i = 0; i < N_GROUPS; i++)
             if (!strcmp(GROUPS[i], group)) snprintf(g_group[i], sizeof(g_group[i]), "%s", id && skin_find(id) ? id : "");
