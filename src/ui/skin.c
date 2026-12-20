@@ -181,6 +181,34 @@ static const lv_font_t *symbols(int px, int z) {
 
 #define SMALL_PX 18 /* no text is made smaller than this; what is designed smaller stays as it is */
 
+/* the font of a file in a size (px as drawn); fallback: for the characters it lacks. The fallback is asked for
+ * with the same skin and size, so that sweep() keeps or drops both */
+static const lv_font_t *font_make(const face *f, int px, int z, uint32_t bit, const lv_font_t *fallback) {
+    for (int i = 0; i < g_nfonts; i++) {
+        if (g_fonts[i].data != f->data || g_fonts[i].px != px || g_fonts[i].z != z) continue;
+        g_fonts[i].skins |= bit;
+        return g_fonts[i].font;
+    }
+    if (g_nfonts == g_capfonts) {
+        made_font *m = realloc(g_fonts, sizeof(*m) * (size_t) (g_capfonts + 32));
+        if (!m) return LV_FONT_DEFAULT;
+        g_fonts = m;
+        g_capfonts += 32;
+    }
+    lv_font_t *font = lv_tiny_ttf_create_data(f->data, f->len, px);
+    if (!font) {
+        mt_log("[skin] font %s in %d px could not be made", f->path, px);
+        return LV_FONT_DEFAULT;
+    }
+    font->fallback = fallback;
+    g_fonts[g_nfonts].data = f->data;
+    g_fonts[g_nfonts].px = px;
+    g_fonts[g_nfonts].z = z;
+    g_fonts[g_nfonts].skins = bit;
+    g_fonts[g_nfonts++].font = font;
+    return font;
+}
+
 /* "34 bold": size and face ("regular" when none is named) */
 static const lv_font_t *font_of(skin *sk, const char *spec, int z) {
     char fname[24] = "regular";
@@ -196,29 +224,14 @@ static const lv_font_t *font_of(skin *sk, const char *spec, int z) {
     if ((!f || !f->data) && strcmp(fname, "regular")) f = face_of(sk, "regular");
     if (!f || !f->data) return LV_FONT_DEFAULT;
     uint32_t bit = 1u << (sk - g_skins);
-    for (int i = 0; i < g_nfonts; i++) {
-        if (g_fonts[i].data != f->data || g_fonts[i].px != px || g_fonts[i].z != z) continue;
-        g_fonts[i].skins |= bit;
-        return g_fonts[i].font;
-    }
-    if (g_nfonts == g_capfonts) {
-        made_font *m = realloc(g_fonts, sizeof(*m) * (size_t) (g_capfonts + 32));
-        if (!m) return LV_FONT_DEFAULT;
-        g_fonts = m;
-        g_capfonts += 32;
-    }
-    lv_font_t *font = lv_tiny_ttf_create_data(f->data, f->len, px);
-    if (!font) {
-        mt_log("[skin] %s: font \"%s\" could not be made", sk->id, spec);
-        return LV_FONT_DEFAULT;
-    }
-    font->fallback = sym;
-    g_fonts[g_nfonts].data = f->data;
-    g_fonts[g_nfonts].px = px;
-    g_fonts[g_nfonts].z = z;
-    g_fonts[g_nfonts].skins = bit;
-    g_fonts[g_nfonts++].font = font;
-    return font;
+    /* what a skin's own font lacks (Cyrillic and Greek in most) comes from the font of the skin at the root:
+     * Classic's Lato has them */
+    skin *top = sk;
+    while (top->parent) top = top->parent;
+    int heavy = !strcmp(fname, "bold") || !strcmp(fname, "semi") || !strcmp(fname, "black");
+    const face *wide = top == sk ? NULL : face_of(top, heavy ? "bold" : "regular");
+    if (wide && wide->data && wide != f) sym = font_make(wide, px, z, bit, sym);
+    return font_make(f, px, z, bit, sym);
 }
 
 static int num(const cJSON *v) { return cJSON_IsNumber(v) ? v->valueint : cJSON_IsTrue(v) ? 1 : 0; }

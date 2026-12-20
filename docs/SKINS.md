@@ -63,6 +63,8 @@ res/skins/<id>/
   come from that skin. An inherited style is worked out with the colours and
   fonts of the skin that uses it: a skin of nothing but `colors` is a
   recoloured copy of its parent.
+- Characters a font lacks are drawn with the font of the skin at the root of
+  `inherits` (Classic's Lato: Cyrillic and Greek), bold with its bold one.
 - `fonts`: a name of a face -> a file, relative to the skin's directory.
 - `colors`: a name -> `#RRGGBB`, `#RRGGBBAA` or the name of another colour.
 - `styles`: a name -> properties.
