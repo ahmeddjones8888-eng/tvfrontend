@@ -110,7 +110,7 @@
     "st_side": {"bg": "#FFFFFF0D"},
     "st_title": {"font": "50 bold", "color": "text"},
     "st_note": {"font": "25", "color": "#FFD93D"},
-    "st_sec": {"radius": 18},
+    "st_sec": {"radius": 18, "focused": {"bg": "#FFFFFF", "bg_opa": 255}},
     "st_secon": {"bg": "#FFFFFF24"},
     "st_seclabel": {"font": "26", "color": "dim"},
     "st_seccur": {"font": "26 bold", "color": "text"},

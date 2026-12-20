@@ -245,7 +245,7 @@
     "st_side": {"bg": "#FFFFFF0A", "border": 1, "border_side": "right", "border_color": "#FFFFFF", "border_opa": 26},
     "st_title": {"font": "40 bold", "color": "accent"},
     "st_note": {"font": "24", "color": "weak"},
-    "st_sec": {"radius": 6},
+    "st_sec": {"radius": 6, "outline_color": "accent", "outline_pad": -2, "focused": {"bg": "accent", "bg_opa": 64, "outline": 2}},
     "st_secon": {"bg": "accent", "bg_opa": 64},
     "st_seclabel": {"font": "26", "color": "dim"},
     "st_seccur": {"font": "26 bold", "color": "text"},

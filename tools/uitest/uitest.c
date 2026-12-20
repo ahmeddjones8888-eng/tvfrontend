@@ -176,6 +176,12 @@ static void svc_bouquets(const char *orbital) {
 static void svc_play(const char *id, const char *name) { printf("play service %s \"%s\"\n", id, name); }
 static void svc_add(const char *id, const char *name) { printf("make channel of %s \"%s\"\n", id, name); }
 
+/* UITEST_KEYBOARD: language of the TV's keyboard */
+static void keyboard(char *out, size_t n) {
+    const char *l = getenv("UITEST_KEYBOARD");
+    snprintf(out, n, "%s", l ? l : "");
+}
+
 static void guide(int on, int grid) {
     if (!on) {
         epg_close();
@@ -211,7 +217,7 @@ int main(int argc, char **argv) {
     svclist_init(&sla);
     choice_init();
     info_init();
-    settings_actions sta = {restart, current, find, guide};
+    settings_actions sta = {restart, current, find, guide, keyboard};
     settings_init(&sta);
     saver_init();
 

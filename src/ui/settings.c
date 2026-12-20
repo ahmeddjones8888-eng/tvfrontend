@@ -14,11 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The skin draws the page (layout "settings"). Values: note, foot, section (the one of the selection), edit (the
- * keyboard is open), edit.title, edit.text; list "rows" of the kinds "header" (label), "item" (label, value, sel,
- * changed, dim, choice: left/right change it) and "action" (label, sel); list "sections": label, cur; list "keyrows"
- * (kinds "keys", "wide") with a list "keys" in each (kind "key"): label, sel. The box with the id "osk" is the
- * keyboard: a row being edited is kept above it. */
+/* The skin draws the page (layout "settings"). Values: note, foot, edit (the keyboard is open), edit.num (the one for
+ * numbers), edit.title, edit.text; list "rows" of the kinds "header" (label), "item" (label, value, sel, changed, dim,
+ * choice: left/right change it) and "action" (label, sel); list "sections": label, cur (the one in view), sel (the
+ * keys are in this list); lists "keyrows" and, for numbers, "padrows" (kinds "keys", "wide") with a list "keys" in
+ * each (kind "key"): label, sel. The boxes with the ids "osk" and "pad" are the keyboards: a row being edited is kept
+ * above them. */
 #define MAX_ITEMS 48
 
 typedef enum { T_HEADER, T_CHOICE, T_TEXT, T_NUMBER, T_PASSWORD, T_FIND, T_SAVE, T_CANCEL } item_type;
@@ -45,6 +46,10 @@ static int nitems, sel;
 static skin_view *vs;
 static int vis, looking; /* looking: the guide is in view in place of the page, for the row selected */
 
+/* the sections: their headers among the items. in_secs: the keys move in this list, sec is the one chosen there */
+#define MAX_SECTIONS 12
+static int sec_head[MAX_SECTIONS], nsecs, sec, in_secs;
+
 /* server search: servers found (-1 = not searched yet), the one in the
  * fields; apply_pending: found before the page opened */
 #define FIND_KEY "tvh.find" /* pseudo key of the search row, not saved */
@@ -53,17 +58,18 @@ static settings_server servers[MAX_SERVERS];
 static int nservers = -1, srv_sel, searching, apply_pending;
 static char egress_orig[256]; /* hbbtv.egress as stored: rules, direct or proxy URL */
 
-/* on-screen keyboard */
+/* on-screen keyboard: a row of it is a string, the keys with a function are characters of their own */
+enum { K_SHIFT = 1, K_SPACE, K_DEL, K_CLEAR, K_DONE };
 static int editing = -1, kr, kc, shift;
 static char ebuf[256];
-static const char *const KB[6][10] = {
-    {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
-    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
-    {"a", "s", "d", "f", "g", "h", "j", "k", "l", "-"},
-    {"z", "x", "c", "v", "b", "n", "m", ".", "_", "@"},
-    {":", "/", "?", "=", "&", "+", "!", "#", "%", "~"},
-    {"\001shift", "\001space", "\001del", "\001clear", "\001done", NULL, NULL, NULL, NULL, NULL},
-};
+#define KEYBOARD_KEY "ui.keyboard"
+static const char *const KY_V[] = {"auto", "qwerty", "qwertz", "azerty"};
+static const char *const KY_L[] = {N_("Automatic (TV)"), "QWERTY", "QWERTZ", "AZERTY"};
+static const char *const LETTERS[][3] = {{"qwertyuiop", "asdfghjkl-", "zxcvbnm._@"},
+                                         {"qwertzuiop", "asdfghjkl-", "yxcvbnm._@"},
+                                         {"azertyuiop", "qsdfghjklm", "wxcvbn-._@"}};
+static const char *const PAD[] = {"123", "456", "789", "\003" "0\004", "\005"}; /* for numbers */
+static int letters; /* the layout in use */
 
 /* languages: automatic + what res/lang has (i18n_languages) */
 #define MAX_LANGS 16
@@ -154,6 +160,8 @@ static void build_items(void) {
     it = add_choice("ui.lang", N_("Language"), lang_v, lang_l, nl);
     if (it) it->native = 1;
     add_choice("keys.layout", N_("Key layout"), KL_V, KL_L, 2);
+    it = add_choice(KEYBOARD_KEY, N_("On-screen keyboard"), KY_V, KY_L, 4);
+    if (it) it->native = it->live = 1;
     int ns = skin_count() < MAX_SKIN_OPTS - 1 ? skin_count() : MAX_SKIN_OPTS - 1;
     gskin_v[0] = "auto";
     gskin_l[0] = N_("As the others");
@@ -206,7 +214,7 @@ static void build_items(void) {
     if (it) it->need_value = 1; /* empty = without login (entry removed) */
     it = add(T_PASSWORD, "kore.pass", N_("Password"));
     if (it) it->need_value = 1;
-    add(T_HEADER, NULL, "");
+    add(T_HEADER, NULL, N_("Save"));
     add(T_SAVE, NULL, N_("Save and restart"));
     add(T_CANCEL, NULL, N_("Cancel"));
 
@@ -251,10 +259,31 @@ static const char *choice_label(const item *t) {
     return t->value;
 }
 
+/* the letters chosen on the page (they need not be saved yet): an index of LETTERS. Automatic: the usual ones of the
+ * language of the TV's keyboard, if it does not tell that of TVF's */
+static int letters_chosen(void) {
+    const char *v = "auto";
+    char l[16] = "";
+    for (int i = 0; i < nitems; i++)
+        if (items[i].key && !strcmp(items[i].key, KEYBOARD_KEY)) v = items[i].value;
+    for (int k = 1; k < 4; k++)
+        if (!strcmp(v, KY_V[k])) return k - 1;
+    if (act.keyboard) act.keyboard(l, sizeof(l));
+    if (!l[0]) snprintf(l, sizeof(l), "%s", i18n_lang());
+    static const char *const QWERTZ[] = {"de", "cs", "hr", "hu", "sk", "sl", "sq"};
+    for (size_t i = 0; i < sizeof(QWERTZ) / sizeof(QWERTZ[0]); i++)
+        if (!strncmp(l, QWERTZ[i], 2)) return 1;
+    return !strncmp(l, "fr", 2) ? 2 : 0;
+}
+
 static void value_text(const item *t, char *out, size_t n) {
     out[0] = 0;
     switch (t->type) {
-    case T_CHOICE: snprintf(out, n, "%s", choice_label(t)); break;
+    case T_CHOICE:
+        if (!strcmp(t->key, KEYBOARD_KEY) && !strcmp(t->value, "auto"))
+            snprintf(out, n, "%s: %s", choice_label(t), KY_L[letters_chosen() + 1]);
+        else snprintf(out, n, "%s", choice_label(t));
+        break;
     case T_PASSWORD:
         if (t->value[0]) {
             size_t o = 0;
@@ -303,18 +332,21 @@ static int egress_is_proxy(void) {
 
 /* ---------------- list ---------------- */
 
+/* the section an item is in */
+static int section_of(int i) {
+    int s = 0;
+    while (s + 1 < nsecs && sec_head[s + 1] < i) s++;
+    return s;
+}
+
 /* the fields of a row that change; the first item is shown with the header above it */
 static void render(void) {
-    int section = -1, n = -1, first = 1;
+    int first = 1;
     for (int i = 0; i < nitems; i++) {
         item *t = &items[i];
-        if (t->type == T_HEADER) {
-            n += t->label[0] != 0;
-            continue;
-        }
+        if (t->type == T_HEADER) continue;
         if (i < sel) first = 0;
-        if (i == sel) section = n;
-        skin_item_int(vs, "rows", i, "sel", i == sel);
+        skin_item_int(vs, "rows", i, "sel", i == sel && !in_secs);
         if (t->type == T_SAVE || t->type == T_CANCEL) continue;
         char v[300];
         value_text(t, v, sizeof(v));
@@ -322,13 +354,17 @@ static void render(void) {
         skin_item_int(vs, "rows", i, "changed", strcmp(t->value, t->orig) != 0); /* not saved yet */
         skin_item_int(vs, "rows", i, "dim", t->key && !strcmp(t->key, EGRESS_PROXY) && !egress_is_proxy());
     }
-    for (int i = 0; i <= n; i++) skin_item_int(vs, "sections", i, "cur", i == section);
-    if (selectable(sel) && editing < 0) skin_item_show(vs, "rows", first ? 0 : sel);
+    for (int i = 0; i < nsecs; i++) {
+        skin_item_int(vs, "sections", i, "cur", i == section_of(sel));
+        skin_item_int(vs, "sections", i, "sel", in_secs && i == sec);
+    }
+    if (selectable(sel) && editing < 0 && !in_secs) skin_item_show(vs, "rows", first ? 0 : sel);
     skin_str(vs, "foot",
              editing >= 0 ? _("Arrows choose a key  \xC2\xB7  OK type  \xC2\xB7  Digits direct  \xC2\xB7  Back cancel")
+             : in_secs    ? _("Up/down section  \xC2\xB7  OK or right into it  \xC2\xB7  Back close")
              : selectable(sel) && items[sel].look
-                 ? _("Up/down select  \xC2\xB7  Left/right change  \xC2\xB7  OK choose in the guide  \xC2\xB7  Back close")
-                 : _("Up/down select  \xC2\xB7  OK or left/right change  \xC2\xB7  Back close"));
+                 ? _("Up/down select  \xC2\xB7  Left/right change  \xC2\xB7  OK choose in the guide  \xC2\xB7  Back sections")
+                 : _("Up/down select  \xC2\xB7  OK or left/right change  \xC2\xB7  Back sections"));
 }
 
 static void build_rows(void) {
@@ -341,39 +377,85 @@ static void build_rows(void) {
         skin_item_int(vs, "rows", k, "choice", t->type == T_CHOICE);
     }
     skin_list_end(vs, "rows");
+    nsecs = 0;
     skin_list_begin(vs, "sections");
-    for (int i = 0; i < nitems; i++)
-        if (items[i].type == T_HEADER && items[i].label[0])
-            skin_item_str(vs, "sections", skin_list_add(vs, "sections", "section"), "label", _(items[i].label));
+    for (int i = 0; i < nitems && nsecs < MAX_SECTIONS; i++) {
+        if (items[i].type != T_HEADER) continue;
+        skin_item_str(vs, "sections", skin_list_add(vs, "sections", "section"), "label", _(items[i].label));
+        sec_head[nsecs++] = i;
+    }
     skin_list_end(vs, "sections");
+}
+
+/* a section into view, its header at the top; its first row is selected */
+static void section_show(int k) {
+    sec = k;
+    sel = sec_head[k] + 1;
+    lv_obj_t *h = skin_item_obj(vs, "rows", sec_head[k], NULL);
+    if (!h) return;
+    lv_obj_update_layout(skin_root(vs));
+    lv_obj_t *list = lv_obj_get_parent(h);
+    lv_area_t ha, la;
+    lv_obj_get_coords(h, &ha);
+    lv_obj_get_coords(list, &la);
+    lv_obj_scroll_to_y(list, lv_obj_get_scroll_y(list) + (ha.y1 - la.y1), LV_ANIM_OFF);
+}
+
+/* the keys into the list of the sections (not with a skin that has none): 0 = there is none */
+static int to_sections(void) {
+    if (!skin_item_obj(vs, "sections", 0, NULL)) return 0;
+    in_secs = 1;
+    sec = section_of(sel);
+    render();
+    return 1;
+}
+
+static void section_key(int key) {
+    switch (key) {
+    case KEY_UP:
+    case KEY_DOWN: {
+        int k = sec + (key == KEY_DOWN ? 1 : -1);
+        if (k < 0 || k >= nsecs) return;
+        section_show(k);
+        break;
+    }
+    case KEY_OK:
+    case KEY_RIGHT:
+        if (sec != section_of(sel)) section_show(sec); /* (the pointer was on another one) */
+        in_secs = 0;
+        break;
+    case KEY_BACK:
+    case KEY_EXIT: settings_close(); return;
+    default: return;
+    }
+    render();
 }
 
 /* ---------------- keyboard ---------------- */
 
-static int krow_len(int r) {
-    int n = 0;
-    while (n < 10 && KB[r][n]) n++;
-    return n;
+static int pad(void) { return editing >= 0 && items[editing].type == T_NUMBER; }
+
+static int krows(void) { return pad() ? 5 : 6; }
+
+static const char *krow(int r) {
+    return pad() ? PAD[r] : r == 0 ? "1234567890" : r < 4 ? LETTERS[letters][r - 1] : r == 4 ? ":/?=&+!#%~" : "\001\002\003\004\005";
 }
 
+static int krow_len(int r) { return (int) strlen(krow(r)); }
+
 static const char *key_text(int r, int c) {
-    const char *k = KB[r][c];
-    if (!k) return "";
-    if (k[0] == '\001') {
-        const char *w = k + 1;
-        return !strcmp(w, "shift")   ? (shift ? _("abc") : _("ABC"))
-               : !strcmp(w, "space") ? _("Space")
-               : !strcmp(w, "del")   ? _("Delete")
-               : !strcmp(w, "clear") ? _("Clear")
-                                     : _("Apply");
+    static char one[2];
+    char k = krow(r)[c];
+    switch (k) {
+    case K_SHIFT: return shift ? _("abc") : _("ABC");
+    case K_SPACE: return _("Space");
+    case K_DEL: return _("Delete");
+    case K_CLEAR: return _("Clear");
+    case K_DONE: return _("Apply");
+    default: break;
     }
-    static char up[4];
-    if (shift && k[0] >= 'a' && k[0] <= 'z' && !k[1]) {
-        up[0] = (char) (k[0] - 'a' + 'A');
-        up[1] = 0;
-        return up;
-    }
-    return k;
+    one[0] = shift && k >= 'a' && k <= 'z' ? (char) (k - 'a' + 'A') : k;
+    return one;
 }
 
 /* the keys: their rows once, then what is on them and which is chosen */
@@ -391,16 +473,18 @@ static void osk_render(void) {
     } else {
         skin_fmt(vs, "edit.text", "%s|", ebuf);
     }
-    static int made;
-    if (!made) {
-        skin_list_begin(vs, "keyrows");
-        for (int r = 0; r < 6; r++) skin_list_add(vs, "keyrows", r == 5 ? "wide" : "keys");
-        skin_list_end(vs, "keyrows");
+    static int made[2]; /* (the letters of all layouts have the same places) */
+    const char *list = pad() ? "padrows" : "keyrows";
+    int *m = &made[pad()];
+    if (!*m) {
+        skin_list_begin(vs, list);
+        for (int r = 0; r < krows(); r++) skin_list_add(vs, list, r == krows() - 1 ? "wide" : "keys");
+        skin_list_end(vs, list);
     }
-    for (int r = 0; r < 6; r++) {
+    for (int r = 0; r < krows(); r++) {
         char key[32];
-        snprintf(key, sizeof(key), "keyrows.%d.keys", r);
-        if (!made) {
+        snprintf(key, sizeof(key), "%s.%d.keys", list, r);
+        if (!*m) {
             skin_list_begin(vs, key);
             for (int c = 0; c < krow_len(r); c++) skin_list_add(vs, key, "key");
             skin_list_end(vs, key);
@@ -410,12 +494,12 @@ static void osk_render(void) {
             skin_item_int(vs, key, c, "sel", r == kr && c == kc);
         }
     }
-    made = 1;
+    *m = 1;
 }
 
 /* move the row above the keyboard */
 static void edit_place(void) {
-    lv_obj_t *row = skin_item_obj(vs, "rows", editing, NULL), *osk = skin_obj(vs, "osk");
+    lv_obj_t *row = skin_item_obj(vs, "rows", editing, NULL), *osk = skin_obj(vs, pad() ? "pad" : "osk");
     if (!row || !osk) return;
     lv_obj_update_layout(skin_root(vs));
     lv_area_t ra, oa;
@@ -430,10 +514,12 @@ static void edit_place(void) {
 static void edit_start(int i) {
     editing = i;
     snprintf(ebuf, sizeof(ebuf), "%s", items[i].type == T_NUMBER && !strcmp(items[i].value, "0") ? "" : items[i].value);
-    kr = items[i].type == T_NUMBER ? 0 : 1;
+    kr = pad() ? 0 : 1;
     kc = 0;
     shift = 0;
+    letters = letters_chosen();
     osk_render();
+    skin_int(vs, "edit.num", pad());
     skin_int(vs, "edit", 1);
     edit_place();
     render();
@@ -465,22 +551,17 @@ static void type_char(const char *s) {
 }
 
 static void press_key(int r, int c) {
-    const char *k = KB[r][c];
-    if (!k) return;
-    if (k[0] == '\001') {
-        const char *w = k + 1;
-        if (!strcmp(w, "shift")) shift = !shift;
-        else if (!strcmp(w, "space")) type_char(" ");
-        else if (!strcmp(w, "del")) {
-            size_t l = strlen(ebuf);
-            if (l) ebuf[l - 1] = 0;
-        } else if (!strcmp(w, "clear")) ebuf[0] = 0;
-        else {
-            edit_end(1);
-            return;
-        }
-    } else {
-        type_char(key_text(r, c));
+    switch (krow(r)[c]) {
+    case K_SHIFT: shift = !shift; break;
+    case K_SPACE: type_char(" "); break;
+    case K_DEL: {
+        size_t l = strlen(ebuf);
+        if (l) ebuf[l - 1] = 0;
+        break;
+    }
+    case K_CLEAR: ebuf[0] = 0; break;
+    case K_DONE: edit_end(1); return;
+    default: type_char(key_text(r, c)); break;
     }
     osk_render();
 }
@@ -496,11 +577,11 @@ static int osk_key(int key) {
     case KEY_LEFT: kc = kc > 0 ? kc - 1 : krow_len(kr) - 1; break;
     case KEY_RIGHT: kc = kc + 1 < krow_len(kr) ? kc + 1 : 0; break;
     case KEY_UP:
-        kr = kr > 0 ? kr - 1 : 5;
+        kr = kr > 0 ? kr - 1 : krows() - 1;
         if (kc >= krow_len(kr)) kc = krow_len(kr) - 1;
         break;
     case KEY_DOWN:
-        kr = kr < 5 ? kr + 1 : 0;
+        kr = kr < krows() - 1 ? kr + 1 : 0;
         if (kc >= krow_len(kr)) kc = krow_len(kr) - 1;
         break;
     case KEY_OK: press_key(kr, kc); return 1;
@@ -707,6 +788,7 @@ static void built(skin_view *v, void *user) {
     (void) user;
     if (!vs || !vis) return;
     if (editing >= 0) edit_place();
+    else if (in_secs) section_show(sec);
     else if (selectable(sel)) skin_item_show(v, "rows", sel > 1 ? sel : 0);
 }
 
@@ -725,9 +807,9 @@ void settings_open_at(const char *key, const char *text) {
     if (apply_pending && nservers > 0) apply_server(srv_sel);
     else if (!apply_pending) nservers = -1;
     apply_pending = 0;
-    sel = 0;
     editing = -1;
-    move(1);
+    in_secs = 0;
+    sel = 1; /* below the first header */
     for (int i = 0; key && i < nitems; i++)
         if (items[i].key && !strcmp(items[i].key, key) && selectable(i)) sel = i;
     skin_int(vs, "edit", 0);
@@ -735,7 +817,10 @@ void settings_open_at(const char *key, const char *text) {
     vis = 1;
     skin_show(vs, 1);
     skin_front(vs);
-    render();
+    int at = sel;
+    section_show(section_of(sel));
+    sel = at;
+    if (key || !to_sections()) render();
     mt_log("[settings] open%s%s", key ? " at " : "", key ? key : "");
 }
 
@@ -774,13 +859,23 @@ int settings_key(int key) {
         return 1;
     }
     if (editing >= 0) return osk_key(key);
+    if (in_secs) {
+        section_key(key);
+        return 1;
+    }
     switch (key) {
     case KEY_UP: move(-1); break;
     case KEY_DOWN: move(1); break;
-    case KEY_LEFT: activate(-1); break;
+    case KEY_LEFT:
+        /* to the sections where there is nothing to change */
+        if (items[sel].type == T_CHOICE || (items[sel].type == T_FIND && nservers > 0)) activate(-1);
+        else to_sections();
+        break;
     case KEY_RIGHT: activate(1); break;
     case KEY_OK: activate(0); break;
     case KEY_BACK:
+        if (!to_sections()) settings_close();
+        break;
     case KEY_EXIT: settings_close(); break;
     default: break;
     }
@@ -794,9 +889,10 @@ int settings_pointer(int ev, int x, int y) {
         return 1;
     }
     if (editing >= 0) {
-        int r = skin_item_at(vs, "keyrows", x, y);
+        const char *list = pad() ? "padrows" : "keyrows";
+        int r = skin_item_at(vs, list, x, y);
         char key[32];
-        snprintf(key, sizeof(key), "keyrows.%d.keys", r);
+        snprintf(key, sizeof(key), "%s.%d.keys", list, r);
         int c = r >= 0 ? skin_item_at(vs, key, x, y) : -1;
         if (c >= 0) {
             kr = r;
@@ -806,10 +902,24 @@ int settings_pointer(int ev, int x, int y) {
         }
         return 1;
     }
+    int s = skin_item_at(vs, "sections", x, y);
+    if (s >= 0 && s < nsecs) {
+        if (ev == PTR_UP) {
+            section_show(s);
+            in_secs = 0;
+            render();
+        } else if (!in_secs || sec != s) {
+            in_secs = 1;
+            sec = s;
+            render();
+        }
+        return 1;
+    }
     int i = skin_item_at(vs, "rows", x, y);
     if (!selectable(i)) return 1;
-    if (sel != i) {
+    if (sel != i || in_secs) {
         sel = i;
+        in_secs = 0;
         render();
     }
     if (ev == PTR_UP) activate(0);
@@ -819,5 +929,6 @@ int settings_pointer(int ev, int x, int y) {
 void settings_wheel(int dir) {
     if (!settings_visible() || editing >= 0) return;
     if (looking) look_step(dir > 0 ? 1 : -1);
+    else if (in_secs) section_key(dir > 0 ? KEY_UP : KEY_DOWN);
     else move(dir > 0 ? -1 : 1);
 }

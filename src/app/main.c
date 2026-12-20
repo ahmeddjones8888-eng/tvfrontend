@@ -1894,6 +1894,7 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.saver_dim")) snprintf(out, n, "1");
     else if (!strcmp(key, "ui.saver_dark")) snprintf(out, n, "5");
     else if (!strcmp(key, "ui.lang")) snprintf(out, n, "auto");
+    else if (!strcmp(key, "ui.keyboard")) snprintf(out, n, "auto");
     else if (!strcmp(key, "ui.size")) snprintf(out, n, "normal");
     else if (!strcmp(key, "ui.guide_span")) snprintf(out, n, "3");
     else if (!strcmp(key, "ui.skin")) snprintf(out, n, "classic");
@@ -2430,36 +2431,52 @@ static void on_window(const SDL_WindowEvent *w) {
 
 /* ---------------- Start ---------------- */
 
-/* menu language of the TV (webOS settings, "de-DE" -> "de"); waits at most
- * 1.5 s for the answer. The context stays static: a late answer finds it */
+/* menu language of the TV (webOS settings, "de-DE" -> "de") and the languages
+ * of its on-screen keyboards. The context stays static: a late answer finds it */
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t cond;
     int done;
-    char lang[16];
-} g_tvlang = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, ""};
+    char lang[16], keyboard[16];
+} g_tvlang = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, "", ""};
 
 static void on_tv_lang(const char *reply, void *user) {
     (void) user;
     cJSON *j = reply ? cJSON_Parse(reply) : NULL;
-    const cJSON *loc = cJSON_GetObjectItemCaseSensitive(
-        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "settings"), "localeInfo"), "locales");
-    const char *ui = jstr(loc, "UI");
+    const cJSON *info = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "settings"), "localeInfo");
+    const char *ui = jstr(cJSON_GetObjectItemCaseSensitive(info, "locales"), "UI"), *kb = NULL;
+    /* "keyboards": ["en", "de"] - English is always there, so the one of the menu language counts, else the first */
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(info, "keyboards")) {
+        if (!cJSON_IsString(e)) continue;
+        int same = ui && !strncmp(e->valuestring, ui, 2);
+        if (!kb || same) kb = e->valuestring;
+        if (same) break;
+    }
     pthread_mutex_lock(&g_tvlang.lock);
     if (ui) snprintf(g_tvlang.lang, sizeof(g_tvlang.lang), "%s", ui);
+    if (kb) snprintf(g_tvlang.keyboard, sizeof(g_tvlang.keyboard), "%s", kb);
     g_tvlang.done = 1;
     pthread_cond_signal(&g_tvlang.cond);
     pthread_mutex_unlock(&g_tvlang.lock);
     cJSON_Delete(j);
 }
 
+/* ask for it: 0 = an answer will come */
+static int tv_language_ask(void) {
+    return luna_call("luna://com.webos.settingsservice/getSystemSettings", "{\"keys\":[\"localeInfo\"]}", on_tv_lang, NULL);
+}
+
+/* language of the TV's keyboard, "" = not known */
+static void tv_keyboard(char *out, size_t n) {
+    pthread_mutex_lock(&g_tvlang.lock);
+    snprintf(out, n, "%s", g_tvlang.keyboard);
+    pthread_mutex_unlock(&g_tvlang.lock);
+}
+
+/* the menu language: waits at most 1.5 s for the answer */
 static void tv_ui_language(char *out, size_t n) {
     out[0] = 0;
-    if (luna_call("luna://com.webos.settingsservice/getSystemSettings", "{\"keys\":[\"localeInfo\"]}", on_tv_lang,
-                  NULL) != 0) {
-        mt_log("[app] TV language: no Luna");
-        return;
-    }
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_nsec += 500000000L;
@@ -3019,9 +3036,11 @@ int main(int argc, char *argv[]) {
          * language of the TV, otherwise English - before the UI builds its texts */
         const cJSON *lg = prefs_get("ui.lang");
         char lang[16] = "";
+        int asked = tv_language_ask() == 0;
+        if (!asked) mt_log("[app] TV language: no Luna");
         if (cJSON_IsString(lg) && lg->valuestring[0] && strcmp(lg->valuestring, "auto"))
             snprintf(lang, sizeof(lang), "%s", lg->valuestring);
-        else tv_ui_language(lang, sizeof(lang));
+        else if (asked) tv_ui_language(lang, sizeof(lang));
         i18n_init(res, lang);
     }
     if (ui_init(ren, SCREEN_W, SCREEN_H, res) != 0) return 1;
@@ -3114,7 +3133,7 @@ int main(int argc, char *argv[]) {
     ttx_actions ta = {ttx_zap, sidedata_ttx_initial_page};
     ttx_init(res, &ta);
     choice_init();
-    static const settings_actions sta = {settings_restart, cfg_get, app_find, settings_guide};
+    static const settings_actions sta = {settings_restart, cfg_get, app_find, settings_guide, tv_keyboard};
     settings_init(&sta);
     saver_init(); /* topmost */
     /* power on/off: for kodi_request, and a TV that switches a panel TVF turned

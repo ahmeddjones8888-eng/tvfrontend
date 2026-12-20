@@ -246,17 +246,21 @@ Unknown keys are logged with their scancode.
 Green held (0.6 s) in live TV without HbbTV opens the settings page; a short press
 still opens the recordings. With the key layout "HbbTV first" a long red press
 opens it (while no HbbTV app is in front: one that started by itself and shows
-only its hint does not count). Up/down select a row, OK or left/right change a choice,
-OK on a text row opens an on-screen keyboard (arrows + OK, the remote's digits type
-directly, Back discards). Changed values are shown in yellow; "Save and restart"
-writes them to the settings file and restarts TVF in place (same process, the
-launch parameters except the setting ones are kept), Back/Cancel discards.
+only its hint does not count). The keys start in the list of the sections on the left:
+up/down show a section at once, OK or right goes into it; Back (or left on a row without
+a choice) returns there, Back in the list closes the page. Up/down select a row, OK or
+left/right change a choice, OK on a text row opens an on-screen keyboard and on a port a
+number pad (arrows + OK, the remote's digits type directly, Back discards). Changed
+values are shown in yellow; "Save and restart" writes them to the settings file and
+restarts TVF in place (same process, the launch parameters except the setting ones are
+kept), closing the page or Cancel discards.
 
 | Setting | Default | Notes |
 |---|---|---|
 | Language | Automatic (TV) | every `res/lang/*.json` plus English |
 | Skin, Skin of the banner | Classic, As the others | look and layout of the screens (`res/skins`, see [SKINS.md](SKINS.md)); take effect without the restart |
 | Key layout | Standard | Standard: green long = settings; HbbTV first: HbbTV starts visibly, settings with a long red press (see "Keys") |
+| On-screen keyboard | Automatic (TV) | QWERTY, QWERTZ or AZERTY; automatic: the TV's own keyboard in its menu language, else its first one (webOS `localeInfo.keyboards`), and the language of TVF if the TV tells none |
 | Search for servers | – | OK: mDNS query for `_htsp._tcp` (tvh's Avahi announcement, `mdns.c`), 1.5 s; left/right picks a server found and fills address and ports |
 | TVheadend server address, HTTP/HTSP port | – (build option `TVF_DEFAULT_TVH_HOST`), 9981, 9982 | without an address TVF searches at the start: exactly one server is taken (restart), else the page opens |
 | User, password | – | tvh login for HTSP and streams (password masked); a refused login (tvh `noaccess`, not the connection limit) opens the page here once per start |

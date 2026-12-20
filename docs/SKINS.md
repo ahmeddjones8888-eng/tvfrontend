@@ -282,12 +282,15 @@ Selection list (`choice.json`): `title`; list `options` (kind `option`):
 `label`, `sel`, `checked`.
 
 Settings (`settings.json`): `note`, `foot`, `edit` (the keyboard is open),
-`edit.title`, `edit.text`; list `rows` of the kinds `header` (`label`), `item`
-(`label`, `value`, `sel`, `changed`, `dim`, `choice`: left and right change it)
-and `action` (`label`, `sel`); list `sections` (kind `section`): `label`, `cur`;
-list `keyrows` of the kinds `keys` and `wide` (the last row) with a list `keys`
-in each (kind `key`): `label`, `sel`. The box with the id `osk` is the keyboard:
-the row being edited is kept above it.
+`edit.num` (it is the one for numbers), `edit.title`, `edit.text`; list `rows`
+of the kinds `header` (`label`), `item` (`label`, `value`, `sel`, `changed`,
+`dim`, `choice`: left and right change it) and `action` (`label`, `sel`); list
+`sections` (kind `section`): `label`, `cur` (the section of the rows), `sel` (the
+keys are in this list; a skin without the list has only the rows); lists
+`keyrows` (six rows of up to ten keys) and `padrows` (numbers: five rows of up to
+three) of the kinds `keys` and `wide` (the last row) with a list `keys` in each
+(kind `key`): `label`, `sel`. The boxes with the ids `osk` and `pad` are the two
+keyboards: the row being edited is kept above them.
 
 ## Trying a skin on the PC
 

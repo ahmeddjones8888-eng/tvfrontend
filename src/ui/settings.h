@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Settings page (red long in live TV): the basic settings of TVF, stored in
- * the preferences file. Choice items cycle with OK/Left/Right, text items open
- * an on-screen keyboard (digits also from the remote). "Save" writes the
- * changed values and asks the app to restart (most settings apply at start).
+ * the preferences file. The keys start in the list of the sections; Right or OK
+ * goes into one, Back returns. Choice items cycle with OK/Left/Right, text items
+ * open an on-screen keyboard, numbers a pad (digits also from the remote).
+ * "Save" writes the changed values and asks the app to restart (most settings
+ * apply at start).
  * Main thread only.
  */
 #pragma once
@@ -21,6 +23,8 @@ typedef struct {
     /* the guide in view (or gone again) while its size or its time span is
      * chosen; grid: the time grid, else now and next. NULL = not there */
     void (*guide)(int on, int grid);
+    /* language of the TV's own keyboard, "" = not known; NULL = not there */
+    void (*keyboard)(char *out, size_t n);
 } settings_actions;
 
 /* a tvh server found in the network */
