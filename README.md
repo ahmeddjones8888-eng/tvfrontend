@@ -58,7 +58,7 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   and Cinema - and the settings switch between them as TVF runs, for all screens or for a group
   of them: the banner of one, the guide of another. With each of them the size of the lists
   (large type for a small screen or a far sofa, or more rows) and the hours the guide shows
-  can be chosen, with the guide in view.
+  can be chosen, with the guide in view. Pictures of all five: [Skins](#skins).
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any
@@ -87,6 +87,38 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Phone as remote**: works with the remote app Kore on iOS and Android – TVF shows up
   there by itself.
 - Interface in English and German; more languages can be added with a small JSON file.
+
+## Skins
+
+Each picture shows the guide as a list and as a time grid, the banner, the programme
+information, a radio station with its slideshow and the settings. The stations and programmes
+are made up.
+
+<details><summary><b>Classic</b> - the first look of TVF: flat, dense, blue</summary>
+
+<img src="docs/screenshots/skin-classic.jpg" width="99%" alt="Classic: guide list and time grid, banner, programme information, radio and settings">
+
+</details>
+<details><summary><b>Modern</b> - Classic's layout in IBM Plex Sans with teal</summary>
+
+<img src="docs/screenshots/skin-modern.jpg" width="99%" alt="Modern: guide list and time grid, banner, programme information, radio and settings">
+
+</details>
+<details><summary><b>Glass</b> - rounded cards that let the picture through, Plus Jakarta Sans</summary>
+
+<img src="docs/screenshots/skin-glass.jpg" width="99%" alt="Glass: guide list and time grid, banner, programme information, radio and settings">
+
+</details>
+<details><summary><b>Contrast</b> - black and lime, Archivo, large figures</summary>
+
+<img src="docs/screenshots/skin-contrast.jpg" width="99%" alt="Contrast: guide list and time grid, banner, programme information, radio and settings">
+
+</details>
+<details><summary><b>Cinema</b> - dark and amber, Outfit, the programme large above the guide</summary>
+
+<img src="docs/screenshots/skin-cinema.jpg" width="99%" alt="Cinema: guide list and time grid, banner, programme information, radio and settings">
+
+</details>
 
 ## Status
 
