@@ -54,6 +54,8 @@ htsp_sub *htsp_sub_open(uint32_t channel, const char *variant, int timeshift_s, 
 /* subscribe to a service (its uuid) instead: tvheadend-ng, live only (no
  * timeshift); the user needs tvh's "Advanced streaming" right */
 htsp_sub *htsp_sub_open_service(const char *service, const char *profile, int *id);
+/* version of tvheadend as its hello says, "" before the first connection */
+void htsp_server_version(char *out, size_t n);
 /* queueDepth (bytes) asked of tvh for each subscription; 0 = tvh's default (for tests) */
 void htsp_set_queue_depth(int bytes);
 /* next message of the subscription (body without length field, malloc) or NULL:

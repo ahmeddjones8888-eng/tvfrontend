@@ -20,6 +20,7 @@
 typedef struct {
     unsigned long channel;
     int state; /* 0 = free, 1 = in progress, 2 = known, 3 = failed */
+    int ids;   /* the lookup is for the DVB ids too */
     ts_pmt pmt;
 } entry;
 
@@ -63,6 +64,7 @@ static entry *find(unsigned long channel) {
 
 typedef struct {
     ts_pmt pmt;
+    int ids; /* the DVB ids are wanted too */
     int done;
 } reader;
 
@@ -98,7 +100,7 @@ static int read_pmt(unsigned long channel, reader *r) {
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (r->done && !pmt_at.tv_sec) pmt_at = now;
         /* the PMT, then the SDT for the original network id (HbbTV) */
-        if (r->done && (d->onid >= 0 || (now.tv_sec - pmt_at.tv_sec) * 1000 +
+        if (r->done && (!r->ids || d->onid >= 0 || (now.tv_sec - pmt_at.tv_sec) * 1000 +
                                                 (now.tv_nsec - pmt_at.tv_nsec) / 1000000 >= SDT_WAIT_MS))
             break;
         if (total >= READ_LIMIT || time(NULL) - t0 > TIME_LIMIT_S) break;
@@ -118,9 +120,13 @@ static int read_pmt(unsigned long channel, reader *r) {
 static void *lookup_thread(void *arg) {
     unsigned long channel = (unsigned long) (uintptr_t) arg;
     reader *r = calloc(1, sizeof(*r));
-    int rc = r ? read_pmt(channel, r) : -1;
     pthread_mutex_lock(&g_lock);
     entry *e = find(channel);
+    if (r) r->ids = e && e->ids;
+    pthread_mutex_unlock(&g_lock);
+    int rc = r ? read_pmt(channel, r) : -1;
+    pthread_mutex_lock(&g_lock);
+    e = find(channel);
     if (e) {
         e->state = rc == 0 ? 2 : 3;
         if (rc == 0) e->pmt = r->pmt;
@@ -142,7 +148,7 @@ static void *lookup_thread(void *arg) {
     return NULL;
 }
 
-void pmtinfo_lookup(unsigned long channel) {
+void pmtinfo_lookup(unsigned long channel, int ids) {
     if (!channel || !g_host[0]) return;
     pthread_mutex_lock(&g_lock);
     entry *e = find(channel);
@@ -167,6 +173,7 @@ void pmtinfo_lookup(unsigned long channel) {
     }
     e->channel = channel;
     e->state = 1;
+    e->ids = ids;
     memset(&e->pmt, 0, sizeof(e->pmt));
     pthread_mutex_unlock(&g_lock);
     pthread_t th;

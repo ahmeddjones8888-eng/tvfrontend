@@ -33,6 +33,7 @@
 #include "http.h"
 #include "keys_sdl.h"
 #include "kodi.h"
+#include "livehttp.h"
 #include "log.h"
 #include "luna.h"
 #include "mdns.h"
@@ -223,9 +224,9 @@ static void crash_handler_install(void) {
 #if TVF_PMT_FALLBACK
 /* the app thread's side of the PMT fallback: the player found no HTSP details in the stream list;
  * the lookup (thread) hands the PMT back, to be merged into the session's tracks */
-static void on_pmt_request(void *user, unsigned long channel) {
+static void on_pmt_request(void *user, unsigned long channel, int ids) {
     (void) user;
-    pmtinfo_lookup(channel);
+    pmtinfo_lookup(channel, ids);
 }
 
 static void on_pmtinfo(unsigned long channel, const ts_pmt *pmt) {
@@ -234,7 +235,7 @@ static void on_pmtinfo(unsigned long channel, const ts_pmt *pmt) {
             sidedata_set_ttx_initial(pmt->es[i].ttx_initial);
             break;
         }
-    player_merge_pmt(app.pl, channel, pmt);
+    if (player_merge_pmt(app.pl, channel, pmt)) livehttp_pmt_merged();
 }
 #endif
 
@@ -289,7 +290,8 @@ static void track_label(const player_track *all, int count, int i, char *out, si
             l += (size_t) snprintf(cn + l, sizeof(cn) - l, " %d.%d", main_ch, t->lfe);
             if (t->top > 0) l += (size_t) snprintf(cn + l, sizeof(cn) - l, ".%d", t->top);
         }
-        if (t->atmos) snprintf(cn + l, sizeof(cn) - l, " Atmos");
+        if (t->atmos) l += (size_t) snprintf(cn + l, sizeof(cn) - l, " Atmos");
+        if (t->http) snprintf(cn + l, sizeof(cn) - l, ", HTTP"); /* (see livehttp.h) */
     }
     if (cn[0]) snprintf(out, n, "%s (%s)", name, cn);
     else snprintf(out, n, "%s", name);
@@ -304,6 +306,44 @@ static void apply_audio_pref(int ch) {
                 *c = cJSON_GetObjectItemCaseSensitive(p, "codec");
     player_set_audio_pref(app.pl, cJSON_IsString(l) ? l->valuestring : NULL, cJSON_IsNumber(t) ? t->valueint : 0,
                           cJSON_IsString(c) ? c->valuestring : NULL);
+}
+
+/* the live picture from app.url, or from the HTTP stream of the channel (livehttp.h) */
+static void live_start(void) {
+    char url[640];
+    int pid;
+    if (livehttp_url(url, sizeof(url), &pid)) player_play_track(app.pl, url, pid);
+    else player_play(app.pl, app.url);
+}
+
+/* teletext and subtitles from our own store (filled with whatever tvh delivers in the HTSP
+ * subscription - live or timeshift), HbbTV and the timeshift: all with the subscription only */
+static void live_source(void) {
+    int htsp = !strncmp(app.url, "htsp://", 7) && !livehttp_on();
+    app.side_local = htsp;
+    sidedata_reset();
+    ttx_set_source(htsp);
+    subs_set_source(htsp, app.channel);
+    tshift_on_play(htsp ? app.url : "", app.timeshift);
+}
+
+/* the channel goes over from HTSP to HTTP or back */
+static void live_over(void) {
+    hbbweb_close("other source of the live picture");
+    app.hbb_pre_at = SDL_GetTicks() + HBB_PRELOAD_MS;
+    app.retries = 0;
+    app.retry_at = 0;
+    app.stalled = 0;
+    live_source();
+    live_start();
+}
+
+/* play audio track t of the running channel and remember it for the channel */
+static void live_audio(const player_track *t) {
+    int again = livehttp_choose(t);
+    apply_audio_pref(app.channel);
+    if (again) live_over();
+    else player_select_audio(app.pl, t->pid);
 }
 
 /* Sound offset to the picture (like the subtitle offset): + = sound later,
@@ -437,16 +477,13 @@ static void on_audio_pick(void *user, int i) {
         recplay_select_audio(t->pid);
         return;
     }
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "lang", t->lang);
-    cJSON_AddNumberToObject(p, "type", t->type);
-    cJSON_AddStringToObject(p, "codec", t->codec);
-    char key[32];
-    snprintf(key, sizeof(key), "audio.%d", app.channel);
-    prefs_set(key, p);
-    apply_audio_pref(app.channel);
     mt_log("[app] audio track %s (PID %d) for channel %d", label, t->pid, app.channel);
-    player_select_audio(app.pl, t->pid);
+    if (t->http) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "%s\n%s", label, _("Without timeshift, teletext, subtitles and HbbTV"));
+        osd_message(msg, 5000, 0);
+    }
+    live_audio(t);
 }
 
 /* stream info in the banner: video (codec, size and frame rate from the player)
@@ -1039,6 +1076,17 @@ static void info_rx_update(void) {
     info_set_rx(have ? &r : NULL, ids);
 }
 
+/* the audio track remembered for the channel has turned out to be only in its HTTP stream (the PMT
+ * lookup of a subscription without it): go over to that */
+static void live_http_tick(void) {
+    if (!livehttp_merged() || app.background || recplay_active() || app.hbbtv_live_off || !app.url[0]) return;
+    player_track t[PLAYER_MAX_TRACKS];
+    int cur, n = player_audio_tracks(app.pl, t, PLAYER_MAX_TRACKS, &cur), i = livehttp_wanted(t, n, cur);
+    if (i < 0) return;
+    mt_log("[app] the audio track of channel %d is only in the HTTP stream", app.channel);
+    live_audio(&t[i]);
+}
+
 static void reception_tick(void) {
     uint32_t want = 0;
     if (!app.background && !recplay_active() && app.url[0] && !app.hbbtv_live_off) {
@@ -1046,7 +1094,7 @@ static void reception_tick(void) {
         player_status_get(app.pl, &st);
         uint32_t ch = tvsrc_status_channel(app.channel);
         /* reception also while a scrambled channel waits for its key */
-        if (st.first_frame || tvhstat_no_access(ch, NULL)) want = ch;
+        if (!livehttp_on() && (st.first_frame || tvhstat_no_access(ch, NULL))) want = ch;
     }
     tvhstat_watch(want);
     tvhstat_info ti;
@@ -1104,15 +1152,9 @@ static void on_play(const tvsrc_play_info *p) {
     app.retry_at = 0;
     app.stalled = 0;
     retry_clear();
-    /* teletext and subtitles from our own store (filled with whatever
-     * tvh delivers in the HTSP subscription - live or timeshift); IPTV channels have none */
-    int side_local = !strncmp(url, "htsp://", 7);
-    app.side_local = side_local;
-    sidedata_reset();
-    ttx_set_source(side_local);
-    subs_set_source(side_local, ch);
+    livehttp_channel(ch, url);
+    live_source();
     if (ch != aoff_channel) aoff_load(ch);
-    tshift_on_play(url, app.timeshift);
     app.now_stop = now->stop;
     app.nn_requested = 0;
     epg_close();
@@ -1126,7 +1168,7 @@ static void on_play(const tvsrc_play_info *p) {
         return;
     }
     apply_audio_pref(ch);
-    if (!app.background) player_play(app.pl, url);
+    if (!app.background) live_start();
 }
 
 /* ---------------- From tvsrc/tvrec ---------------- */
@@ -1572,7 +1614,7 @@ static void on_key(int key) {
             app.hbb_user = 1;
             osd_hide();
         }
-        else osd_message(_("No HbbTV for this channel"), 3000, 0);
+        else osd_message(livehttp_or(_("No HbbTV for this channel")), 3000, 0);
         break;
     case KEY_GREEN:
         osd_hide();
@@ -1582,7 +1624,7 @@ static void on_key(int key) {
     case KEY_BLUE:
         if (recplay_active() || !ttx_available() ||
             (!strncmp(app.url, "htsp://", 7) && !sidedata_has_teletext())) {
-            osd_message(_("No teletext for this channel"), 3000, 0);
+            osd_message(livehttp_or(_("No teletext for this channel")), 3000, 0);
         } else {
             osd_hide();
             ttx_open();
@@ -1620,7 +1662,7 @@ static void hbb_live_apply(void) {
         player_stop(app.pl);
     } else if (!off && app.hbbtv_live_off) {
         app.hbbtv_live_off = 0;
-        if (app.url[0] && !app.background) player_play(app.pl, app.url);
+        if (app.url[0] && !app.background) live_start();
     }
 }
 
@@ -1696,7 +1738,7 @@ static void hbb_component(int kind, int index, const char *sub, int on) {
         player_track t[PLAYER_MAX_TRACKS];
         int cur = -1, n = player_audio_tracks(app.pl, t, PLAYER_MAX_TRACKS, &cur);
         for (int i = 0; i < n; i++)
-            if (t[i].pid == index && i != cur) {
+            if (t[i].pid == index && i != cur && !t[i].http) {
                 mt_log("[app] HbbTV selects audio track %d", index);
                 player_select_audio(app.pl, index);
             }
@@ -1733,7 +1775,7 @@ static void hbb_closed(void) {
         app.retries = 0;
         app.retry_at = 0;
         retry_clear();
-        player_play(app.pl, app.url);
+        live_start();
     }
 }
 
@@ -2326,7 +2368,7 @@ static void on_debug(const char *c) {
     } else if (!strcmp(c, "MEDIASTOP")) {
         if (app.hbbtv_live_off) {
             app.hbbtv_live_off = 0;
-            if (app.url[0]) player_play(app.pl, app.url);
+            if (app.url[0]) live_start();
         }
     } else if (!strncmp(c, "MEDIASEEK ", 10)) {
         player_media_seek(app.pl, atof(c + 10));
@@ -2369,8 +2411,8 @@ static void go_foreground(const char *why) {
     hbbmedia_background(0);
     if (recplay_active()) recplay_resume();
     else if (app.url[0]) {
-        tshift_on_play(app.url, app.timeshift);
-        player_play(app.pl, app.url);
+        tshift_on_play(livehttp_on() ? "" : app.url, app.timeshift);
+        live_start();
     }
 }
 
@@ -2921,6 +2963,7 @@ int main(int argc, char *argv[]) {
                 snprintf(tc.radio_profile, sizeof(tc.radio_profile), "%s", jstr(g_tvh_test, "radioProfile"));
         }
         pmtinfo_init(tc.tvh_host, tc.http_port, tc.user, tc.pass);
+        livehttp_init(tc.tvh_host, tc.http_port, tc.user, tc.pass);
         snprintf(g_htsp_host, sizeof(g_htsp_host), "%s", tc.tvh_host);
         g_htsp_port = tc.htsp_port;
         static const svcsrc_actions ssa = {.sources = svclist_on_sources,
@@ -3189,18 +3232,25 @@ int main(int argc, char *argv[]) {
                     app.retries++;
                     mt_log("[app] %s - attempt %d", app.stalled ? "picture frozen" : "stream lost", app.retries);
                     if (tshift_active()) tshift_live();
-                    else player_play(app.pl, app.url);
+                    else if (livehttp_failed(app.retries)) {
+                        osd_message(_("No picture over HTTP \xE2\x80\x93 the audio track is not available"), 5000, 1);
+                        live_over();
+                    } else live_start();
                     player_status_get(app.pl, &rs); /* hint for the new session */
                 }
             } else {
                 app.retry_at = 0;
                 app.stalled = 0;
-                if (rs.first_frame) app.retries = 0;
+                if (rs.first_frame) {
+                    app.retries = 0;
+                    livehttp_playing();
+                }
             }
             retry_status(&rs, nowt);
         } else {
             retry_clear(); /* recording, background, pause */
         }
+        live_http_tick();
         reception_tick();
         radio_update();
         ta_update();

@@ -352,5 +352,8 @@
   "Service list": "Dienstliste",
   "Programme information": "Sendungsinfo",
   "Settings and menus": "Einstellungen und Menüs",
-  "As the others": "Wie die anderen"
+  "As the others": "Wie die anderen",
+  "Not with this audio track: it comes over HTTP": "Nicht mit dieser Tonspur: Sie kommt über HTTP",
+  "Without timeshift, teletext, subtitles and HbbTV": "Ohne Timeshift, Teletext, Untertitel und HbbTV",
+  "No picture over HTTP – the audio track is not available": "Kein Bild über HTTP – die Tonspur ist nicht verfügbar"
 }

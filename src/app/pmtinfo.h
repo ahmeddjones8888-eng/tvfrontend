@@ -33,8 +33,9 @@ typedef void (*pmtinfo_cb)(unsigned long channel, const ts_pmt *pmt);
 void pmtinfo_init(const char *host, int http_port, const char *user, const char *pass);
 void pmtinfo_set_callback(pmtinfo_cb cb);
 
-/* start a lookup in the background (known: the callback again; in progress: nothing) */
-void pmtinfo_lookup(unsigned long channel);
+/* start a lookup in the background (known: the callback again; in progress: nothing); ids: also read
+ * the SDT for the DVB ids, which may take some seconds */
+void pmtinfo_lookup(unsigned long channel, int ids);
 
 /* subtitle pages into out; -1 = unknown (so far) */
 int pmtinfo_pages(unsigned long channel, pmtinfo_page *out, int max);
@@ -43,7 +44,7 @@ static inline void pmtinfo_init(const char *host, int http_port, const char *use
     (void) host, (void) http_port, (void) user, (void) pass;
 }
 static inline void pmtinfo_set_callback(pmtinfo_cb cb) { (void) cb; }
-static inline void pmtinfo_lookup(unsigned long channel) { (void) channel; }
+static inline void pmtinfo_lookup(unsigned long channel, int ids) { (void) channel, (void) ids; }
 static inline int pmtinfo_pages(unsigned long channel, pmtinfo_page *out, int max) {
     (void) channel, (void) out, (void) max;
     return -1;

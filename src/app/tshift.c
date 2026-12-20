@@ -2,6 +2,7 @@
 #include "tshift.h"
 #include "i18n.h"
 
+#include "livehttp.h"
 #include "log.h"
 #include "osd.h"
 
@@ -119,7 +120,7 @@ void tshift_live(void) {
 
 void tshift_toggle_pause(void) {
     if (!can_shift()) {
-        osd_message(_("No timeshift for this channel"), 3000, 0);
+        osd_message(livehttp_or(_("No timeshift for this channel")), 3000, 0);
         return;
     }
     if (!ts.paused) {
@@ -141,7 +142,7 @@ void tshift_toggle_pause(void) {
 
 void tshift_seek(int delta_s) {
     if (!can_shift()) {
-        osd_message(_("No timeshift for this channel"), 3000, 0);
+        osd_message(livehttp_or(_("No timeshift for this channel")), 3000, 0);
         return;
     }
     /* collect, after SEEK_DELAY_MS one jump in tvh; forward up to live = live */

@@ -30,6 +30,7 @@
 
 #define NS_PER_MS 1000000LL
 #define PTS_MASK ((1LL << 33) - 1)
+#define HTTP_ES_MAX 4
 
 /* ------------------------------------------------------------------ */
 /* Mini-JSON for the start parameters                                 */
@@ -186,7 +187,10 @@ struct player {
     ts_pmt cur_pmt;      /* under lock: the session's PMT for the audio track list */
     int have_pmt, cur_apid;
     unsigned long htsp_chid;                             /* channel of the HTSP session of cur_pmt */
-    void (*pmt_request)(void *user, unsigned long chid); /* see player_set_pmt_request */
+    ts_es http_es[HTTP_ES_MAX]; /* under lock: audio tracks of the PMT that the HTSP subscription lacks */
+    int n_http;
+    int http_same; /* under lock: the HTTP stream of the channel is the same service (no variant or profile) */
+    void (*pmt_request)(void *user, unsigned long chid, int ids); /* see player_set_pmt_request */
     void *pmt_request_user;
     es_audio_info ainfo;
     int have_ainfo;
@@ -742,8 +746,8 @@ static int audio_rank(const player *b, const ts_es *e) {
     default: r = 0; break;
     }
     if (b->sel_apid > 0 && e->pid == b->sel_apid) return 10000;
-    if (b->pref_lang[0]) {
-        if (same_lang(e->lang, b->pref_lang)) {
+    if (b->pref_lang[0] || b->pref_codec[0]) { /* (a choice may be of a track without a language) */
+        if (b->pref_lang[0] ? same_lang(e->lang, b->pref_lang) : !e->lang[0]) {
             r += 500;
             if (e->audio_type == b->pref_type) r += 200;
             if (!strcmp(codec_key(e->codec), b->pref_codec)) r += 100;
@@ -797,6 +801,7 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
             b->apid = apid;
             pthread_mutex_lock(&b->lock);
             b->cur_pmt = *pmt;
+            b->n_http = 0;
             b->have_pmt = 1;
             b->cur_apid = b->apid;
             pthread_mutex_unlock(&b->lock);
@@ -837,6 +842,7 @@ static void on_pmt(void *user, const ts_pmt *pmt) {
                es_codec_name(b->acodec), b->apid >= 0 ? pmt->es[ai].lang : "");
     pthread_mutex_lock(&b->lock);
     b->cur_pmt = *pmt;
+    b->n_http = 0;
     b->have_pmt = 1;
     b->cur_apid = b->apid;
     pthread_mutex_unlock(&b->lock);
@@ -1224,13 +1230,17 @@ static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *b
     if (b->side.start) b->side.start(b->side.user, chid, side, nside);
     /* a tvh without the HTSP extensions: nothing of what they send in any stream - asked
      * for only where the PMT can tell more: subtitles, teletext, several audio tracks, and
-     * for HbbTV (its components and the DVB ids). Not for a radio or a plain IPTV channel */
-    int ext = 0, more = 0, hbbtv = 0, audio = 0;
+     * for HbbTV (its components and the DVB ids). Not for a radio or a plain IPTV channel.
+     * AC-4 is found on HEVC channels; not in the list, there is either none or tvh has no parser
+     * for it - with or without the extensions */
+    int ext = 0, more = 0, hbbtv = 0, audio = 0, hevc = 0, ac4 = 0;
     for (int i = 0; i < pm.n; i++) {
         const ts_es *e = &pm.es[i];
         ext |= e->component_tag >= 0 || e->receiver_mix || e->sub_type || e->ttx_page || e->ttx_initial;
         audio += es_is_audio(e->codec);
         more |= e->codec == ES_TELETEXT || e->codec == ES_TEXTSUB || e->codec == ES_DVBSUB || audio > 1;
+        hevc |= e->codec == ES_HEVC;
+        ac4 |= e->codec == ES_AC4;
     }
     for (int i = 0; i < nside; i++) hbbtv |= side[i].ait;
     b->htsp_chid = chid;
@@ -1251,8 +1261,8 @@ static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *b
     cJSON_Delete(j);
     on_pmt(b, &pm);
     /* (a service of no channel: there is no /stream/channelid to read its PMT from) */
-    if (((!ext && (more || hbbtv)) || (!ids && hbbtv)) && chid && b->pmt_request)
-        b->pmt_request(b->pmt_request_user, chid);
+    if (((!ext && (more || hbbtv)) || (!ids && hbbtv) || (hevc && !ac4)) && chid && b->pmt_request)
+        b->pmt_request(b->pmt_request_user, chid, !ids);
 }
 
 static void htsp_status_msg(player *b, unsigned long chid, const char *method, const unsigned char *body,
@@ -1404,6 +1414,7 @@ static void htsp_feeder(player *b) {
     }
     pthread_mutex_lock(&b->lock);
     b->hsub_id = sid;
+    b->http_same = !svc[0] && !variant[0] && !profile[0];
     int stopping = b->stop; /* stop_feeder came first: it could not wake the subscription yet */
     pthread_mutex_unlock(&b->lock);
     if (stopping) htsp_sub_cancel(sid);
@@ -1883,6 +1894,8 @@ static void reset_session(player *b) {
 
     pthread_mutex_lock(&b->lock);
     b->have_pmt = 0;
+    b->n_http = b->http_same = 0;
+    b->htsp_chid = 0;
     b->cur_apid = -1;
     b->ts_have = b->ts_full = 0;
     b->ts_shift = 0;
@@ -2243,8 +2256,10 @@ static void play_session(player *b, const char *url) {
            fg ? "ok" : "-");
 }
 
-void player_play(player *b, const char *url) {
-    b->sel_apid = 0; /* an explicit audio track choice only applies to this stream */
+void player_play(player *b, const char *url) { player_play_track(b, url, 0); }
+
+void player_play_track(player *b, const char *url, int pid) {
+    b->sel_apid = pid; /* an explicit audio track choice only applies to this stream */
     b->vod = 0;
     b->vod_offset = 0;
     b->vod_pos0 = 0;
@@ -2365,7 +2380,7 @@ int player_rebuffering(player *b) { return b->rebuf; }
 
 void player_set_htsp_timeshift(player *b, int seconds) { b->htsp_ts_want = seconds > 0 ? seconds : 0; }
 
-void player_set_pmt_request(player *b, void (*cb)(void *user, unsigned long chid), void *user) {
+void player_set_pmt_request(player *b, void (*cb)(void *user, unsigned long chid, int ids), void *user) {
     b->pmt_request = cb;
     b->pmt_request_user = user;
 }
@@ -2432,6 +2447,13 @@ int player_merge_pmt(player *b, unsigned long channel, const ts_pmt *src) {
             break;
         }
     }
+    /* AC-4 tracks of the PMT when the subscription has none at all (compared by codec alone: tvh
+     * may name the language of a track another way than the PMT) */
+    int ac4 = !b->http_same, n_http = 0;
+    for (int i = 0; i < dst->n; i++) ac4 |= dst->es[i].codec == ES_AC4;
+    for (int j = 0; j < src->n && !ac4 && n_http < HTTP_ES_MAX; j++)
+        if (src->es[j].codec == ES_AC4) b->http_es[n_http++] = src->es[j];
+    b->n_http = n_http;
     /* the DVB ids (PAT, SDT of the lookup), when tvh did not send them */
     int ids = b->dvb_sid <= 0 && src->program > 0 && src->tsid >= 0 && src->onid >= 0;
     if (ids) {
@@ -2443,6 +2465,7 @@ int player_merge_pmt(player *b, unsigned long channel, const ts_pmt *src) {
     if (ids)
         mt_log("[player] DVB ids of channel %lu from the PMT lookup: onid %d tsid %d sid %d", channel, src->onid,
                src->tsid, src->program);
+    if (n_http) mt_log("[player] channel %lu: %d AC-4 track(s) only in the HTTP stream", channel, n_http);
     if (changed) {
         mt_log("[player] stream details from the PMT of channel %lu added:", channel);
         for (int i = 0; i < before.n; i++) {
@@ -2455,7 +2478,7 @@ int player_merge_pmt(player *b, unsigned long channel, const ts_pmt *src) {
                        n->receiver_mix ? " (receiver mix)" : "", n->sub_type, n->ttx_page, n->ttx_initial);
         }
     }
-    return changed;
+    return changed || n_http;
 }
 
 void player_set_side(player *b, const player_side *s) {
@@ -2579,6 +2602,18 @@ void player_set_audio_pref(player *b, const char *lang, int type, const char *co
     snprintf(b->pref_codec, sizeof(b->pref_codec), "%s", codec ? codec : "");
 }
 
+static void track_of(const ts_es *e, player_track *t) {
+    memset(t, 0, sizeof(*t));
+    t->pid = e->pid;
+    snprintf(t->lang, sizeof(t->lang), "%s", e->lang);
+    t->type = e->audio_type;
+    t->receiver_mix = e->receiver_mix;
+    snprintf(t->codec, sizeof(t->codec), "%s", codec_key(e->codec));
+    t->channels = e->channels;
+    t->lfe = e->have_layout ? e->lfe : -1;
+    t->top = e->have_layout ? e->top : 0;
+}
+
 int player_audio_tracks(player *b, player_track *out, int max, int *current) {
     int n = 0;
     if (current) *current = -1;
@@ -2586,18 +2621,14 @@ int player_audio_tracks(player *b, player_track *out, int max, int *current) {
     for (int i = 0; b->have_pmt && i < b->cur_pmt.n && n < max; i++) {
         const ts_es *e = &b->cur_pmt.es[i];
         if (!es_is_audio(e->codec)) continue;
-        player_track *t = &out[n];
-        t->pid = e->pid;
-        snprintf(t->lang, sizeof(t->lang), "%s", e->lang);
-        t->type = e->audio_type;
-        t->receiver_mix = e->receiver_mix;
-        snprintf(t->codec, sizeof(t->codec), "%s", codec_key(e->codec));
-        t->channels = e->channels;
-        t->lfe = e->have_layout ? e->lfe : -1;
-        t->top = e->have_layout ? e->top : 0;
-        t->atmos = e->pid == b->cur_apid && !strcmp(b->immersive, "ATMOS");
+        track_of(e, &out[n]);
+        out[n].atmos = e->pid == b->cur_apid && !strcmp(b->immersive, "ATMOS");
         if (current && e->pid == b->cur_apid) *current = n;
         n++;
+    }
+    for (int i = 0; b->have_pmt && i < b->n_http && n < max; i++) {
+        track_of(&b->http_es[i], &out[n]);
+        out[n++].http = 1;
     }
     pthread_mutex_unlock(&b->lock);
     return n;

@@ -73,7 +73,8 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Recordings**: schedule from the guide (also series), browse, resume where you stopped.
 - **Teletext**, teletext and DVB **subtitles**, audio track selection (remembered per channel);
   the tracks are listed with codec and layout (`DD+ 5.1`, `AC-4 5.1.4`), and Dolby **AC-4** tracks
-  (Dolby Atmos on La 1 UHD, Rai 4K) can be chosen on TVs that decode AC-4.
+  (Dolby Atmos on La 1 UHD, Rai 4K) can be chosen on TVs that decode AC-4. With a tvheadend that does
+  not pass AC-4 on over HTSP the channel then plays over HTTP, without timeshift, teletext and subtitles.
 - **Regional variants** of a channel (ORF 2, the German third programmes) as a choice within the channel
   instead of many channels, remembered per channel; regional programmes are marked in the guide,
   which shows all regions one below the other on request (needs tvheadend-ng).

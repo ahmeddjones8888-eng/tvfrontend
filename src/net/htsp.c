@@ -223,6 +223,14 @@ static int refused(const cJSON *r) {
     return cJSON_GetObjectItemCaseSensitive(r, "connlimit") ? 2 : 1;
 }
 
+static char server_version[64]; /* of the last hello, under wmu */
+
+void htsp_server_version(char *out, size_t n) {
+    pthread_mutex_lock(&wmu);
+    snprintf(out, n, "%s", server_version);
+    pthread_mutex_unlock(&wmu);
+}
+
 /* 0 = logged in, 1 = user refused, 2 = connection limit, -1 = no answer */
 static int login(int s, const char *user, const char *pass) {
     hmsg m;
@@ -241,6 +249,9 @@ static int login(int s, const char *user, const char *pass) {
     int cl = hmsg_unhex(jstr(hello, "challenge"), challenge, sizeof(challenge));
     mt_log("[htsp] %s %s, HTSP %d", jstr(hello, "servername"), jstr(hello, "serverversion"),
                (int) cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(hello, "htspversion")));
+    pthread_mutex_lock(&wmu);
+    snprintf(server_version, sizeof(server_version), "%s", jstr(hello, "serverversion"));
+    pthread_mutex_unlock(&wmu);
     cJSON_Delete(hello);
     if (!user || !user[0]) return 0;
     if (cl < 0) cl = 0;

@@ -40,7 +40,8 @@ installation and usage are in the [README](../README.md).
   initial teletext page or the audio description/receiver-mix flags of AC-3/AAC: TVF then opens the
   channel once briefly as HTTP stream with the pass profile, reads PAT/PMT with its stream demuxer
   (`pmtinfo.c`, merged into the stream list by `player_merge_pmt()`; same service, no second
-  tuner). A tvh with the extensions needs no such lookup (TVF notices from the stream list).
+  tuner). A tvh with the extensions needs no such lookup (TVF notices from the stream list), except
+  for AC-4 (below).
   Pages the PMT does not announce are not offered, whatever their subtitle bit says: a shared
   teletext (ORF) carries it on other programmes' pages too, and Das Erste announces only its DVB
   subtitles (the bit is on 150 German, 799 Danish, 775 empty). Labels as for DVB: language,
@@ -64,6 +65,16 @@ installation and usage are in the [README](../README.md).
   every TV decodes it - only from the audio menu, and then remembered for the channel like
   any track. On the OLED G4 the decoder reports Dolby Atmos for the AC-4 tracks of La 1 UHD
   and Rai 4K (5.1.4) and hands it on over eARC
+* AC-4 from a tvheadend without that parser (`livehttp.c`): for a channel with HEVC video and no
+  AC-4 in the stream list TVF reads the PMT from the HTTP stream (`pmtinfo.c`) and offers the AC-4
+  tracks found there, marked `HTTP`. When one is chosen this channel plays from
+  `/stream/channelid/<id>?profile=pass` - without timeshift, teletext, subtitles, HbbTV and
+  reception, which come with the HTSP subscription; any other track goes back to HTSP. The choice is
+  remembered, once it has played, with the version of tvheadend (`audio.<number>`, field `http`): with
+  the same version the channel then starts over HTTP at once, with another one over HTSP first, as
+  that may have the parser. Two starts without a picture: back to HTSP. Not for a service without a
+  channel and not with a regional variant chosen (the HTTP stream is that of the default). The user
+  needs the right to stream over HTTP with the profile `pass`
 * The audio menu and the banner name a track's codec in short with its layout: `DD 5.1`
   (Dolby Digital), `DD+ 2.0` (Dolby Digital Plus), `AC-4 5.1.4`, `AAC 2.0`. The layout is read
   from a frame of the track (`es_audio_info_parse`): over HTSP for every track (tvh sends the

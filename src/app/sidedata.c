@@ -366,7 +366,7 @@ static void on_start(void *user, unsigned long channel, const player_side_stream
     pthread_mutex_unlock(&g_lock);
     /* subtitle pages from the PMT only if tvh does not name their pages (tvh
      * without HTSP extension: TEXTSUB streams without page) */
-    if (ttx_index >= 0 && ntextsub > nttxsub) pmtinfo_lookup(channel);
+    if (ttx_index >= 0 && ntextsub > nttxsub) pmtinfo_lookup(channel, 1);
     mt_log("[side] channel %lu: teletext %s%s, initial page %03X, %d subtitle page(s) from tvh, %d DVB subtitle "
            "stream(s)%s%s",
            channel, ttx_index >= 0 ? "yes" : "no", pages ? " (pages kept)" : "", initial, nttxsub, ndvb,

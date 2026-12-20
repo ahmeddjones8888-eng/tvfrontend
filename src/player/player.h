@@ -51,6 +51,8 @@ typedef struct {
      * plays): all channels, of them the LFE ones and the ones at the top; lfe -1 = not known */
     int channels, lfe, top;
     int atmos; /* the TV's decoder reports Dolby Atmos for the track (the one that plays) */
+    int http;  /* not in the HTSP subscription, only in the HTTP stream of the channel (pass profile): an
+                * AC-4 track a tvheadend without a parser for it leaves out. pid = its PID there */
 } player_track;
 
 #define PLAYER_MAX_TRACKS 16
@@ -78,6 +80,8 @@ void player_set_video_source(player *p, int w, int h);
  * htsp://host:port/<channel ID>[?profile=...][&variant=...] (subscription directly at tvh). Returns
  * immediately; connection, demux and Load run in the background. */
 void player_play(player *p, const char *url);
+/* ... with the audio track of this PID, 0 = chosen as in player_play */
+void player_play_track(player *p, const char *url, int pid);
 /* Status messages of the HTSP subscription (subscriptionStart, signalStatus,
  * descrambleInfo, subscriptionStatus, subscriptionStop ...) with the channel;
  * in the player thread, msg is owned by the player */
@@ -212,8 +216,10 @@ void player_set_side(player *p, const player_side *s);
 /* The stream list of an HTSP subscription shows none of the details a tvh with the HTSP extensions
  * sends (component tags, subtitling types, teletext pages, receiver mix): cb is called with the
  * channel (feeder thread). The app can read them from the PMT and give them to player_merge_pmt()
- * (any thread); it returns 1 when something was added to the tracks of the channel's session. */
-void player_set_pmt_request(player *p, void (*cb)(void *user, unsigned long channel), void *user);
+ * (any thread); it returns 1 when something was added to the tracks of the channel's session.
+ * Also called for a channel with HEVC video and no AC-4 track in the list (UHD channels have one, and
+ * a tvh without a parser for it leaves it out). ids: the DVB ids are not known either */
+void player_set_pmt_request(player *p, void (*cb)(void *user, unsigned long channel, int ids), void *user);
 int player_merge_pmt(player *p, unsigned long channel, const ts_pmt *pmt);
 /* Test (debug VDROP): discard video for this long, data keeps flowing - picture watchdog */
 void player_test_drop_video(player *p, int seconds);
