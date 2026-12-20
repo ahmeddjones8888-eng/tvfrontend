@@ -197,7 +197,8 @@ short presses go to it (if its keyset requests them, otherwise only a hint is
 shown), long presses (from 0.6 s) on green/yellow/blue open TVF's
 recordings/audio/teletext, a long press on red closes HbbTV. webOS decides short/long
 for red itself: held, no red key arrives, only scancode 453 (and webOS shows the
-pointer); TVF takes 453 as long red. The other colour keys come as down/up without
+pointer; TVF hides it again, and with the arrow keys, which do not do that on webOS 4
+after a long red press); TVF takes 453 as long red. The other colour keys come as down/up without
 repeats; long fires after 0.6 s while still held. An open TVF window
 (teletext, audio menu, recordings, EPG) gets the keys before the HbbTV app.
 
@@ -425,6 +426,7 @@ in a trusted network only.
     echo "SKIN glass" | socat - UDP:<tv>:5556               # a skin for all screens (SKIN banner glass: for a group; SKIN reload: read the files again); not stored
     echo "FRAMES" | socat - UDP:<tv>:5556                   # log what drawing the UI took since the last FRAMES (count, sum, longest pass)
     echo "PTR UP 300 480" | socat - UDP:<tv>:5556          # pointer: MOVE/DOWN/UP x y
+    echo "CURSOR 0" | socat - UDP:<tv>:5556                # hide (1: show) the pointer on the screen
     echo 'LUNA luna://com.webos.settingsservice/getSystemSettings {"keys":["localeInfo"]}' \
         | socat - UDP:<tv>:5556                            # system service, reply in the log
 

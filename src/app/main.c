@@ -85,6 +85,8 @@
 #define DIGIT_TIMEOUT_MS 2000 /* like the HTML5 app */
 #define DIGIT_LONG_MS 600     /* held longer: webOS quick access, not a digit */
 #define SCANCODE_RED_LONG 453 /* webOS: Red held long (instead of the red key) */
+#define CURSOR_OFF_RED_MS 1500 /* webOS shows the pointer about half a second after a long red press */
+#define CURSOR_OFF_KEY_MS 300  /* after an arrow key: what is still on its way */
 #define COLOR_LONG_MS 600     /* colour key held this long with HbbTV open: TVF instead of the app */
 #define OK_LONG_MS 600        /* OK held this long in the live picture: info window for the event */
 #define CLICK_DEDUP_MS 150
@@ -147,6 +149,8 @@ typedef struct {
     int hbb_prestarted;
     int pointer;
     uint32_t mouse_at, ok_pending;
+    uint32_t cursor_off_at; /* the pointer was hidden then (0 = not by TVF) ... */
+    int cursor_off_ms;      /* ... and is not to come back for this long */
     int wheel_logged, click_logged, motion_logged;
     uint32_t streams_at;
 } app_state;
@@ -1824,6 +1828,23 @@ static void pointer_visible(int vis) {
     }
 }
 
+/* Hide the pointer of the Magic Remote on the screen too; moving the remote brings it back. Needed on webOS 4: there
+ * it appears with a long red press and then stays through the arrow keys - where it is, its position would choose
+ * another row again after every one of them. ms: what still reports it for so long does not count */
+static void cursor_off(int ms) {
+    SDL_webOSCursorVisibility(SDL_FALSE);
+    app.cursor_off_at = SDL_GetTicks();
+    app.cursor_off_ms = ms;
+    pointer_visible(0);
+}
+
+/* the pointer shows up or moves: 1 = not wanted now, hidden again */
+static int cursor_unwanted(void) {
+    if (!app.cursor_off_at || SDL_GetTicks() - app.cursor_off_at >= (uint32_t) app.cursor_off_ms) return 0;
+    SDL_webOSCursorVisibility(SDL_FALSE);
+    return 1;
+}
+
 static void on_wheel(int dir) {
     if (saver_wake()) return;
     int key = dir > 0 ? KEY_UP : KEY_DOWN;
@@ -2068,14 +2089,18 @@ static void on_sdl_key(const SDL_KeyboardEvent *k, int down) {
     int key = key_from_sdl(k);
     int kc = (int) k->keysym.sym;
     /* the pointer appearing wakes the screen, but its notification goes on */
-    if (k->keysym.scancode == (SDL_Scancode) SDL_WEBOS_SCANCODE_CURSOR_SHOW && down) saver_wake();
-    else if (saver_swallow(k, down)) return;
+    if (k->keysym.scancode == (SDL_Scancode) SDL_WEBOS_SCANCODE_CURSOR_SHOW && down) {
+        if (cursor_unwanted()) return;
+        saver_wake();
+    } else if (saver_swallow(k, down)) return;
     /* webOS decides Red itself: when held long no red key arrives, only
      * this code (and webOS shows the pointer) */
     if (k->keysym.scancode == (SDL_Scancode) SCANCODE_RED_LONG) {
         if (down && !k->repeat) {
             mt_log("[app] key RED long");
+            cursor_off(CURSOR_OFF_RED_MS);
             color_long(KEY_RED);
+            app.cursor_off_at = SDL_GetTicks(); /* (a page that opens takes its time) */
         }
         return;
     }
@@ -2084,8 +2109,9 @@ static void on_sdl_key(const SDL_KeyboardEvent *k, int down) {
         if (down) pointer_visible(k->keysym.scancode == (SDL_Scancode) SDL_WEBOS_SCANCODE_CURSOR_SHOW);
         return;
     }
-    /* arrow keys hide the pointer - in case the notification is missing */
-    if (down && (key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT)) pointer_visible(0);
+    /* arrow keys hide the pointer */
+    if (down && app.pointer && (key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT))
+        cursor_off(CURSOR_OFF_KEY_MS);
     if (key == KEY_OK && app.pointer) {
         /* pointer visible: the click decides; if none comes, the key counts */
         if (down && !k->repeat && SDL_GetTicks() - app.mouse_at > CLICK_DEDUP_MS) app.ok_pending = SDL_GetTicks();
@@ -2271,6 +2297,10 @@ static void on_debug(const char *c) {
         mt_log("[app] audio offset of channel %d: %s", ch, clear ? "removed (and the last one set)" : v);
     } else if (!strcmp(c, "TVON")) { /* test: as if the TV had just been switched on (Kore rule) */
         kore_tv_on_test();
+    } else if (!strncmp(c, "CURSOR ", 7)) { /* CURSOR 1|0: the pointer on the screen (its events tell what came of it) */
+        int on = atoi(c + 7) != 0;
+        SDL_bool r = SDL_webOSCursorVisibility(on ? SDL_TRUE : SDL_FALSE);
+        mt_log("[app] cursor %s: %d", on ? "on" : "off", (int) r);
     } else if (!strncmp(c, "PTR ", 4)) { /* PTR MOVE|DOWN|UP x y */
         char what[8];
         int x, y;
@@ -3196,8 +3226,10 @@ int main(int argc, char *argv[]) {
                         app.motion_logged++;
                         mt_log("[app] pointer at %d,%d", e.motion.x, e.motion.y);
                     }
-                    pointer_visible(1);
-                    on_pointer(PTR_MOVE, e.motion.x, e.motion.y);
+                    if (!cursor_unwanted()) {
+                        pointer_visible(1);
+                        on_pointer(PTR_MOVE, e.motion.x, e.motion.y);
+                    }
                 }
                 else if (e.type == SDL_WINDOWEVENT) on_window(&e.window);
                 else if (e.type == SDL_APP_DIDENTERBACKGROUND) go_background("App");
