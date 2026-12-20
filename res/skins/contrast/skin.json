@@ -154,6 +154,8 @@
     "sl_enc": {"color": "#FF6B5E"},
     "sl_dot": {"bg": "#3DDC84"},
     "sl_dot_enc": {"bg": "#FF4B3E"},
+    "sl_dot_sel": {"bg": "#14602C"},
+    "sl_dot_enc_sel": {"bg": "#C21F12"},
     "sl_popn": {"font": "21 semi", "color": "dim"},
     "sl_msg": {"font": "32 bold", "color": "dim", "text_align": "center"},
 

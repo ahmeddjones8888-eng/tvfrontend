@@ -299,7 +299,9 @@
                  "w": 12,
                  "h": 12,
                  "style_if": {
-                  "enc": "sl_dot_enc"
+                  "enc": "sl_dot_enc",
+                  "sel": "sl_dot_sel",
+                  "enc & sel": "sl_dot_enc_sel"
                  }
                 }
                ]
