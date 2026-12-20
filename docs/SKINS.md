@@ -220,7 +220,8 @@ the programme now and next and the time grid (`grid` = 1).
   `sel.logo`, `sel.has` (a programme is known), `sel.time`, `sel.progress`
   and the parts of its description (below) as `sel.title` ...
 - List `marks` (the time ruler, kind `mark`): `text`, `x`, `w`.
-- List `rows` (kind `row`): `sel`, `group` (a group starts here: its name),
+- List `rows` (kind `row`): `sel`, `group` (a group starts here: its name; empty
+  in the first row while the value `group` is the same),
   `logo`, `num`, `name`, `on` (the channel playing), `region` (the row is a
   regional variant of the channel above it), `regions` (the hint "9
   regions", empty: none), `regions.open`; in the list view `now.time`,

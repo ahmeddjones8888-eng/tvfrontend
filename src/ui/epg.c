@@ -299,6 +299,13 @@ static void fill_grid(int i, const cJSON *ch, long now) {
     skin_list_end(vg, key);
 }
 
+/* a group starts in item i: its name - but not in the first one below the header, which has that name already */
+static void fill_group(int i) {
+    int g = group_starting_at(scroll + i);
+    if (!i && g == group_at(sel)) g = -1;
+    skin_item_str(vg, "rows", i, "group", g >= 0 ? group_label(g_grp[g].label) : "");
+}
+
 /* the fields of item i of "rows" (row scroll + i) */
 static void fill_row(int i) {
     int r = scroll + i;
@@ -306,8 +313,7 @@ static void fill_row(int i) {
     const cJSON *ch = g_ch[r];
     long now = (long) time(NULL);
 
-    int g = group_starting_at(r);
-    skin_item_str(vg, "rows", i, "group", g >= 0 ? group_label(g_grp[g].label) : "");
+    fill_group(i);
     skin_item_int(vg, "rows", i, "sel", r == sel);
     skin_item_str(vg, "rows", i, "logo", jstr(ch, "icon"));
     int id = (int) jnum(ch, "id");
@@ -431,6 +437,7 @@ static void update_selection(int old) {
         int r = scroll + i;
         if ((r == old || r == sel) && r < g_nch) skin_item_int(vg, "rows", i, "sel", r == sel);
     }
+    fill_group(0); /* (the header may name another group now) */
     update_header();
 }
 
