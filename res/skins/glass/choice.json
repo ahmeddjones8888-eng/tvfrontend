@@ -1,0 +1,69 @@
+{
+ "type": "box",
+ "style": "dl_box",
+ "w": 720,
+ "flow": "column",
+ "scroll": true,
+ "show": {
+  "ms": 200,
+  "fade": true,
+  "y": 24
+ },
+ "hide": {
+  "ms": 140,
+  "fade": true,
+  "y": 24
+ },
+ "align": "center",
+ "children": [
+  {
+   "type": "label",
+   "style": "dl_title",
+   "text": "{title}",
+   "w": "100%",
+   "long": "dots"
+  },
+  {
+   "type": "list",
+   "items": "options",
+   "templates": {
+    "option": {
+     "type": "box",
+     "style": "dl_opt",
+     "w": "100%",
+     "h": 62,
+     "states": {
+      "focused": "sel"
+     },
+     "children": [
+      {
+       "type": "label",
+       "style": "dl_label",
+       "text": "{label}",
+       "w": 530,
+       "long": "dots",
+       "align": "left_mid",
+       "style_if": {
+        "sel": "dl_ink",
+        "checked & !sel": "dl_on"
+       }
+      },
+      {
+       "type": "label",
+       "style": "dl_check",
+       "text": "",
+       "align": "right_mid",
+       "visible": "checked",
+       "style_if": {
+        "sel": "dl_ink"
+       }
+      }
+     ]
+    }
+   },
+   "w": "100%",
+   "flow": "column",
+   "gap": 4
+  }
+ ]
+}

@@ -52,6 +52,10 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   codec is "AAC with frames of 960 samples" (in the tvheadend fork with "DAB+ audio" set to
   AAC-LC and LATM); name that profile in the setting *Profile for radio*, and TVF plays radio
   channels through it and decodes the FLAC itself.
+- **Skins**: how the screens look and how they are laid out comes from files, not from code
+  ([docs/SKINS.md](docs/SKINS.md)). Five are included - Classic, Modern, Glass, Contrast
+  and Cinema - and the settings switch between them as TVF runs, for all screens or for a group
+  of them: the banner of one, the guide of another.
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any

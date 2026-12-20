@@ -1,0 +1,55 @@
+{
+  "type": "box", "style": "banner", "w": 1728, "h": 306, "align": "bottom_mid", "y": -56,
+  "flow": "row", "cross": "center",
+  "show": {"ms": 220, "fade": true, "y": 36}, "hide": {"ms": 160, "fade": true, "y": 36},
+  "children": [
+    {"type": "box", "style": "tile", "w": 200, "h": "100%", "children": [
+      {"type": "image", "src": "{ch.logo}", "loaded": "logo.ok", "w": 160, "h": 110, "align": "center"},
+      {"type": "label", "style": "tile_num", "text": "{ch.num}", "align": "center", "visible": "!logo.ok"}
+    ]},
+
+    {"type": "box", "style": "col", "grow": 1, "h": "100%", "flow": "column", "main": "between", "children": [
+      {"type": "box", "w": "100%", "flow": "row", "cross": "center", "gap": 14, "children": [
+        {"type": "label", "style": "g_num", "text": "{ch.num}", "visible": "ch.num"},
+        {"type": "label", "style": "g_name", "text": "{ch.name}"}
+      ]},
+      {"type": "label", "style": "g_title", "text": "{now.title}", "w": "100%", "long": "dots"},
+      {"type": "box", "w": "100%", "flow": "row", "cross": "center", "gap": 10, "children": [
+        {"type": "label", "style": "g_line", "text": "{now.time}"},
+        {"type": "label", "style": "g_line", "text": "\u00b7  {now.sub}", "grow": 1, "long": "dots", "visible": "now.sub"}
+      ]},
+      {"type": "bar", "id": "bar", "style": "g_bar", "indicator": "g_bar_ind", "value": "now.progress", "w": "100%", "h": 8},
+      {"type": "box", "w": "100%", "flow": "row", "cross": "center", "gap": 12, "children": [
+        {"type": "label", "style": "g_line", "text": "{@Next}  \u00b7  {next.time}", "visible": "!rec & next.time"},
+        {"type": "label", "style": "g_line", "text": "{next.time}", "visible": "rec"},
+        {"type": "label", "style": "g_next", "text": "{next.title}", "grow": 1, "long": "dots"},
+        {"type": "label", "style": "g_line", "text": "{now.left}"}
+      ]},
+      {"type": "box", "w": "100%", "flow": "row", "cross": "center", "gap": 10, "children": [
+        {"type": "box", "style": "pill", "visible": "video", "children": [
+          {"type": "label", "style": "pill_text", "text": "{video}"}]},
+        {"type": "list", "items": "audio", "flow": "row", "cross": "center", "gap": 10, "templates": {
+          "item": {"type": "box", "style": "pill", "children": [
+            {"type": "label", "style": "pill_text", "text": "{text}"}]},
+          "current": {"type": "box", "style": "pill_on", "children": [
+            {"type": "label", "style": "pill_on_text", "text": "{text}"}]}
+        }}
+      ]}
+    ]},
+
+    {"type": "box", "w": 270, "h": "100%", "flow": "column", "main": "center", "cross": "end", "gap": 6, "children": [
+      {"type": "label", "style": "g_clock", "text": "{clock}"},
+      {"type": "label", "style": "g_date", "text": "{date}"},
+      {"type": "box", "flow": "row", "cross": "center", "gap": 10, "visible": "rx.on & rx.snr", "children": [
+        {"type": "label", "style": "g_small", "text": "SNR"},
+        {"type": "bar", "style": "g_bar", "indicator": "rx_ind", "value": "rx.snr_v", "w": 70, "h": 8,
+         "indicator_if": {"rx.level=1": "rx_good", "rx.level=2": "rx_weak", "rx.level=3": "rx_bad"}},
+        {"type": "label", "style": "g_small", "text": "{rx.snr}"}
+      ]},
+      {"type": "label", "style": "g_small", "text": "{rx.ca}", "visible": "rx.on & rx.ca"}
+    ]},
+
+    {"type": "box", "id": "seek", "style": "seek", "float": true, "visible": "seek.on", "children": [
+      {"type": "label", "style": "seek_text", "text": "{seek.text}"}]}
+  ]
+}

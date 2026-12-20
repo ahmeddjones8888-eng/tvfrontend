@@ -1,0 +1,484 @@
+{
+ "type": "box",
+ "style": "sl_root",
+ "w": 1920,
+ "h": 1080,
+ "params": {
+  "rows": 9
+ },
+ "show": {
+  "ms": 140,
+  "fade": true
+ },
+ "hide": {
+  "ms": 98,
+  "fade": true
+ },
+ "children": [
+  {
+   "type": "label",
+   "style": "sl_h1",
+   "text": "{@All services}",
+   "x": 72,
+   "y": 42,
+   "case": "upper"
+  },
+  {
+   "type": "box",
+   "x": 72,
+   "y": 120,
+   "w": 1776,
+   "h": 50,
+   "children": [
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 14,
+     "align": "left_mid",
+     "children": [
+      {
+       "type": "label",
+       "style": "sl_src",
+       "text": "{source}",
+       "case": "upper"
+      },
+      {
+       "type": "label",
+       "style": "sl_view",
+       "text": "{view}"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 12,
+     "visible": "!note",
+     "children": [
+      {
+       "type": "box",
+       "style": "sl_chip",
+       "children": [
+        {
+         "type": "label",
+         "style": "sl_chipt",
+         "text": "{kind}"
+        }
+       ]
+      },
+      {
+       "type": "box",
+       "style": "sl_chip",
+       "children": [
+        {
+         "type": "label",
+         "style": "sl_chipt",
+         "text": "{enc}"
+        }
+       ]
+      },
+      {
+       "type": "box",
+       "style": "sl_chip",
+       "children": [
+        {
+         "type": "label",
+         "style": "sl_chipt",
+         "text": "{lang}"
+        }
+       ]
+      },
+      {
+       "type": "label",
+       "style": "sl_count",
+       "text": "{count} {@services}"
+      }
+     ],
+     "align": "right_mid"
+    },
+    {
+     "type": "label",
+     "style": "sl_note",
+     "text": "{note}",
+     "w": 900,
+     "long": "dots",
+     "align": "right_mid",
+     "visible": "note"
+    }
+   ]
+  },
+  {
+   "type": "list",
+   "items": "rows",
+   "templates": {
+    "row": {
+     "type": "box",
+     "w": 1776,
+     "h": 82,
+     "children": [
+      {
+       "type": "label",
+       "style": "sl_group",
+       "text": "{in}",
+       "w": 300,
+       "long": "dots",
+       "lines": 2,
+       "x": 0,
+       "y": 10,
+       "visible": "first",
+       "case": "upper"
+      },
+      {
+       "type": "box",
+       "style": "sl_gline",
+       "x": 0,
+       "y": 0,
+       "w": 306,
+       "h": 2,
+       "visible": "first"
+      },
+      {
+       "type": "box",
+       "x": 330,
+       "y": 0,
+       "w": 1446,
+       "h": 82,
+       "children": [
+        {
+         "type": "box",
+         "style": "sl_row",
+         "w": 1446,
+         "h": 82,
+         "states": {
+          "focused": "sel"
+         },
+         "children": [
+          {
+           "type": "box",
+           "x": 24,
+           "y": 0,
+           "w": 783,
+           "h": 82,
+           "flow": "column",
+           "main": "center",
+           "gap": 2,
+           "children": [
+            {
+             "type": "box",
+             "w": "100%",
+             "h": "content",
+             "flow": "row",
+             "cross": "center",
+             "gap": 14,
+             "children": [
+              {
+               "type": "label",
+               "style": "sl_lcn",
+               "text": "{lcn}",
+               "visible": "lcn",
+               "style_if": {
+                "sel": "sl_ink"
+               }
+              },
+              {
+               "type": "label",
+               "style": "sl_name",
+               "text": "{name}",
+               "long": "dots",
+               "style_if": {
+                "sel": "sl_ink"
+               }
+              },
+              {
+               "type": "box",
+               "style": "sl_tagb",
+               "visible": "channel",
+               "style_if": {
+                "sel": "sl_tagb_on"
+               },
+               "children": [
+                {
+                 "type": "label",
+                 "style": "sl_tag",
+                 "text": "{@CHANNEL}",
+                 "style_if": {
+                  "sel": "sl_ink"
+                 }
+                }
+               ]
+              },
+              {
+               "type": "box",
+               "style": "sl_hb",
+               "visible": "hbbtv",
+               "style_if": {
+                "sel": "sl_tagb_on"
+               },
+               "children": [
+                {
+                 "type": "label",
+                 "style": "sl_hbt",
+                 "text": "HbbTV",
+                 "style_if": {
+                  "sel": "sl_ink"
+                 }
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "label",
+             "style": "sl_facts",
+             "text": "{kind}  ·  {mux}  ·  {network}",
+             "w": "100%",
+             "long": "dots",
+             "style_if": {
+              "sel": "sl_inkdim"
+             }
+            }
+           ]
+          },
+          {
+           "type": "box",
+           "x": 823,
+           "y": 0,
+           "w": 599,
+           "h": 82,
+           "flow": "column",
+           "main": "center",
+           "cross": "end",
+           "gap": 2,
+           "children": [
+            {
+             "type": "label",
+             "style": "sl_langs",
+             "text": "{langs}",
+             "w": "100%",
+             "long": "dots",
+             "style_if": {
+              "sel": "sl_ink"
+             }
+            },
+            {
+             "type": "box",
+             "w": "100%",
+             "h": "content",
+             "flow": "row",
+             "main": "end",
+             "cross": "center",
+             "gap": 10,
+             "children": [
+              {
+               "type": "label",
+               "style": "sl_ca",
+               "text": "{ca}",
+               "long": "dots",
+               "style_if": {
+                "enc": "sl_enc",
+                "sel": "sl_inkdim"
+               }
+              },
+              {
+               "type": "box",
+               "style": "sl_dot",
+               "w": 12,
+               "h": 12,
+               "style_if": {
+                "enc": "sl_dot_enc"
+               }
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "x": 72,
+   "y": 214,
+   "w": 1776,
+   "flow": "column",
+   "gap": 2
+  },
+  {
+   "type": "box",
+   "x": 0,
+   "y": 214,
+   "w": 1920,
+   "h": 766,
+   "children": [
+    {
+     "type": "label",
+     "style": "sl_msg",
+     "text": "{msg}",
+     "w": 1400,
+     "long": "wrap",
+     "align": "center",
+     "visible": "msg"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "x": 72,
+   "y": 1008,
+   "w": 1776,
+   "h": 40,
+   "flow": "row",
+   "cross": "center",
+   "gap": 34,
+   "style": "gd_foot",
+   "children": [
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_red",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "{@Satellite}"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_green",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "{@Options}"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_yellow",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "{@Grouping}"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_blue",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "{@Filter}"
+      }
+     ]
+    },
+    {
+     "type": "label",
+     "style": "gd_hint",
+     "text": "{@CH+/- group}"
+    },
+    {
+     "type": "label",
+     "style": "gd_hint",
+     "text": "{@OK play}"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "gd_pop",
+   "w": 940,
+   "flow": "column",
+   "scroll": true,
+   "align": "center",
+   "visible": "popup",
+   "children": [
+    {
+     "type": "label",
+     "style": "gd_pop_title",
+     "text": "{pop.title}"
+    },
+    {
+     "type": "list",
+     "items": "groups",
+     "templates": {
+      "group": {
+       "type": "box",
+       "style": "gd_pop_item",
+       "w": "50%",
+       "states": {
+        "focused": "sel"
+       },
+       "flow": "row",
+       "cross": "center",
+       "gap": 12,
+       "children": [
+        {
+         "type": "label",
+         "style": "gd_pop_label",
+         "text": "{label}",
+         "grow": 1,
+         "long": "dots",
+         "style_if": {
+          "cur": "gd_on",
+          "sel": "gd_pop_label_sel"
+         }
+        },
+        {
+         "type": "label",
+         "style": "sl_popn",
+         "text": "{n}",
+         "style_if": {
+          "sel": "gd_pop_label_sel"
+         }
+        }
+       ]
+      }
+     },
+     "w": "100%",
+     "flow": "row_wrap"
+    }
+   ]
+  }
+ ]
+}

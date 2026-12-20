@@ -1,0 +1,165 @@
+{
+ "type": "box",
+ "style": "dl_rbox",
+ "w": 1340,
+ "flow": "column",
+ "align": "center",
+ "show": {
+  "ms": 240,
+  "fade": true,
+  "y": 30
+ },
+ "hide": {
+  "ms": 168,
+  "fade": true,
+  "y": 30
+ },
+ "children": [
+  {
+   "type": "box",
+   "w": "100%",
+   "h": 110,
+   "flow": "row",
+   "cross": "center",
+   "gap": 28,
+   "style": "dl_rhead",
+   "children": [
+    {
+     "type": "box",
+     "style": "dl_tile",
+     "w": 132,
+     "h": 76,
+     "children": [
+      {
+       "type": "image",
+       "src": "{ch.logo}",
+       "w": 108,
+       "h": 56,
+       "align": "center",
+       "loaded": "logo.ok"
+      },
+      {
+       "type": "label",
+       "style": "dl_tilenum",
+       "text": "{ch.num}",
+       "align": "center",
+       "visible": "!logo.ok"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "grow": 1,
+     "h": "content",
+     "flow": "column",
+     "children": [
+      {
+       "type": "label",
+       "style": "dl_head",
+       "text": "{ch.num}  {ch.name}",
+       "w": "100%",
+       "long": "dots",
+       "visible": "!loading"
+      },
+      {
+       "type": "label",
+       "style": "dl_head",
+       "text": "{@Loading …}",
+       "visible": "loading"
+      },
+      {
+       "type": "label",
+       "style": "dl_title2",
+       "text": "{@Record}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "dl_rlist",
+   "w": "100%",
+   "flow": "column",
+   "children": [
+    {
+     "type": "list",
+     "items": "rows",
+     "templates": {
+      "row": {
+       "type": "box",
+       "style": "dl_row",
+       "w": "100%",
+       "h": 62,
+       "states": {
+        "focused": "sel"
+       },
+       "children": [
+        {
+         "type": "label",
+         "style": "dl_time",
+         "text": "{time}",
+         "align": "left_mid",
+         "x": 20,
+         "style_if": {
+          "sel": "dl_ink"
+         }
+        },
+        {
+         "type": "rich",
+         "style": "dl_rtitle",
+         "spans": [
+          {
+           "text": "{reg}",
+           "style": "dl_reg"
+          },
+          {
+           "text": "{rec}",
+           "style": "dl_rec"
+          },
+          {
+           "text": "{title}"
+          },
+          {
+           "text": "{sep1}{sub}",
+           "style": "dl_sub"
+          }
+         ],
+         "w": 1034,
+         "align": "left_mid",
+         "x": 210,
+         "style_if": {
+          "sel": "dl_ink"
+         }
+        }
+       ]
+      }
+     },
+     "w": "100%",
+     "flow": "column",
+     "gap": 4
+    },
+    {
+     "type": "label",
+     "style": "dl_empty",
+     "text": "{@No programme data}",
+     "visible": "empty"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "dl_foot",
+   "w": "100%",
+   "h": 54,
+   "children": [
+    {
+     "type": "label",
+     "style": "dl_hint",
+     "text": "{@Up/down select        OK record / cancel        Back close}",
+     "align": "center"
+    }
+   ]
+  }
+ ]
+}

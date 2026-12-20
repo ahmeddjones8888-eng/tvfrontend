@@ -1,0 +1,692 @@
+{
+ "type": "box",
+ "style": "gd_root",
+ "w": 1920,
+ "h": 1080,
+ "params": {
+  "rows": 7,
+  "prog_w": 1376
+ },
+ "show": {
+  "ms": 220,
+  "fade": true
+ },
+ "hide": {
+  "ms": 160,
+  "fade": true
+ },
+ "children": [
+  {
+   "type": "box",
+   "style": "gd_top",
+   "x": 72,
+   "y": 36,
+   "w": 1776,
+   "h": 196,
+   "flow": "row",
+   "cross": "center",
+   "gap": 36,
+   "children": [
+    {
+     "type": "box",
+     "style": "tile",
+     "w": 250,
+     "h": 140,
+     "children": [
+      {
+       "type": "image",
+       "src": "{sel.logo}",
+       "w": 200,
+       "h": 104,
+       "align": "center",
+       "fit": "contain",
+       "loaded": "sel.logo.ok"
+      },
+      {
+       "type": "label",
+       "style": "gd_tile_num",
+       "text": "{sel.num}",
+       "align": "center",
+       "visible": "!sel.logo.ok"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "grow": 1,
+     "h": "content",
+     "flow": "column",
+     "gap": 6,
+     "children": [
+      {
+       "type": "box",
+       "w": "100%",
+       "h": "content",
+       "flow": "row",
+       "children": [
+        {
+         "type": "label",
+         "style": "gd_meta",
+         "text": "{sel.num}  {sel.name}"
+        },
+        {
+         "type": "label",
+         "style": "gd_meta",
+         "text": "  ·  {sel.time}",
+         "visible": "sel.has"
+        }
+       ]
+      },
+      {
+       "type": "rich",
+       "style": "gd_title",
+       "spans": [
+        {
+         "text": "{sel.reg}",
+         "style": "gd_sp_reg"
+        },
+        {
+         "text": "{sel.rec}",
+         "style": "gd_sp_rec"
+        },
+        {
+         "text": "{sel.title}"
+        },
+        {
+         "text": "{sel.sep1}",
+         "style": "gd_sp_sep"
+        },
+        {
+         "text": "{sel.sub}"
+        }
+       ],
+       "w": "100%"
+      },
+      {
+       "type": "label",
+       "style": "gd_plot",
+       "text": "{sel.plot}",
+       "w": "100%",
+       "long": "dots",
+       "lines": 2
+      },
+      {
+       "type": "bar",
+       "style": "gd_bar",
+       "indicator": "gd_bar_ind",
+       "value": "sel.progress",
+       "w": 420,
+       "h": 6,
+       "visible": "sel.has"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "w": 230,
+     "h": "content",
+     "flow": "column",
+     "cross": "end",
+     "children": [
+      {
+       "type": "label",
+       "style": "gd_clock",
+       "text": "{clock}"
+      },
+      {
+       "type": "label",
+       "style": "gd_date",
+       "text": "{date}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "x": 72,
+   "y": 250,
+   "w": 1776,
+   "h": 40,
+   "children": [
+    {
+     "type": "label",
+     "style": "gd_group",
+     "text": "{group}",
+     "w": 384,
+     "long": "dots",
+     "align": "left_mid",
+     "x": 14
+    },
+    {
+     "type": "list",
+     "items": "marks",
+     "x": 400,
+     "y": 0,
+     "w": 1376,
+     "h": 40,
+     "visible": "grid",
+     "templates": {
+      "mark": {
+       "type": "box",
+       "x": "{x}",
+       "y": 0,
+       "w": 230,
+       "h": 40,
+       "children": [
+        {
+         "type": "label",
+         "style": "gd_mark",
+         "text": "{text}",
+         "align": "left_mid",
+         "x": 4
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "x": 72,
+   "y": 300,
+   "w": 1776,
+   "h": 658,
+   "children": [
+    {
+     "type": "list",
+     "items": "rows",
+     "x": 0,
+     "y": 0,
+     "w": 1776,
+     "flow": "column",
+     "gap": 10,
+     "templates": {
+      "row": {
+       "type": "box",
+       "style": "gd_row",
+       "w": 1776,
+       "h": 84,
+       "states": {
+        "focused": "sel"
+       },
+       "style_if": {
+        "region": "gd_row_region"
+       },
+       "children": [
+        {
+         "type": "image",
+         "src": "{logo}",
+         "x": 14,
+         "y": 20,
+         "w": 66,
+         "h": 44
+        },
+        {
+         "type": "label",
+         "style": "gd_num",
+         "text": "{num}",
+         "w": 52,
+         "align": "left_mid",
+         "x": 84
+        },
+        {
+         "type": "label",
+         "style": "gd_name",
+         "text": "{name}",
+         "w": 240,
+         "long": "dots",
+         "align": "left_mid",
+         "x": 148,
+         "y": 0,
+         "style_if": {
+          "on": "gd_on",
+          "regions": "gd_up"
+         }
+        },
+        {
+         "type": "label",
+         "style": "gd_regions",
+         "text": "{regions}",
+         "id": "regions",
+         "align": "bottom_left",
+         "x": 148,
+         "y": -8,
+         "visible": "regions"
+        },
+        {
+         "type": "box",
+         "id": "prog",
+         "x": 400,
+         "y": 0,
+         "w": 1376,
+         "h": 84,
+         "children": [
+          {
+           "type": "box",
+           "x": 0,
+           "y": 0,
+           "w": 1376,
+           "h": 84,
+           "visible": "!grid",
+           "style": "gd_nn",
+           "children": [
+            {
+             "type": "box",
+             "x": 0,
+             "y": 0,
+             "w": 1376,
+             "h": 42,
+             "children": [
+              {
+               "type": "label",
+               "style": "gd_now_time",
+               "text": "{now.time}",
+               "align": "left_mid",
+               "x": 20
+              },
+              {
+               "type": "rich",
+               "style": "gd_now_title",
+               "spans": [
+                {
+                 "text": "{now.reg}",
+                 "style": "gd_sp_reg"
+                },
+                {
+                 "text": "{now.rec}",
+                 "style": "gd_sp_rec"
+                },
+                {
+                 "text": "{now.title}"
+                },
+                {
+                 "text": "{now.sep1}",
+                 "style": "gd_sp_sep"
+                },
+                {
+                 "text": "{now.sub}"
+                },
+                {
+                 "text": "{now.sep2}",
+                 "style": "gd_sp_sep"
+                },
+                {
+                 "text": "{now.plot}",
+                 "style": "gd_sp_plot"
+                }
+               ],
+               "w": 976,
+               "align": "left_mid",
+               "x": 196,
+               "style_if": {
+                "now.none": "gd_faint",
+                "now.dim": "gd_dimmed"
+               }
+              },
+              {
+               "type": "bar",
+               "style": "gd_bar",
+               "indicator": "gd_bar_ind",
+               "value": "now.progress",
+               "align": "right_mid",
+               "x": -20,
+               "w": 160,
+               "h": 6,
+               "visible": "now.has"
+              }
+             ]
+            },
+            {
+             "type": "box",
+             "x": 0,
+             "y": 42,
+             "w": 1376,
+             "h": 42,
+             "children": [
+              {
+               "type": "label",
+               "style": "gd_next_time",
+               "text": "{next.time}",
+               "align": "left_mid",
+               "x": 20
+              },
+              {
+               "type": "rich",
+               "style": "gd_next_title",
+               "spans": [
+                {
+                 "text": "{next.reg}",
+                 "style": "gd_sp_reg"
+                },
+                {
+                 "text": "{next.rec}",
+                 "style": "gd_sp_rec"
+                },
+                {
+                 "text": "{next.title}"
+                },
+                {
+                 "text": "{next.sep1}",
+                 "style": "gd_sp_sep"
+                },
+                {
+                 "text": "{next.sub}"
+                },
+                {
+                 "text": "{next.sep2}",
+                 "style": "gd_sp_sep"
+                },
+                {
+                 "text": "{next.plot}",
+                 "style": "gd_sp_plot"
+                }
+               ],
+               "w": 1156,
+               "align": "left_mid",
+               "x": 196,
+               "style_if": {
+                "next.none": "gd_faint",
+                "next.dim": "gd_dimmed"
+               }
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "box",
+           "x": 0,
+           "y": 0,
+           "w": 1376,
+           "h": 84,
+           "visible": "grid",
+           "children": [
+            {
+             "type": "list",
+             "items": "cells",
+             "x": 0,
+             "y": 0,
+             "w": "100%",
+             "h": 84,
+             "templates": {
+              "cell": {
+               "type": "box",
+               "style": "gd_cell_slot",
+               "x": "{x}",
+               "y": 0,
+               "w": "{w}",
+               "h": 84,
+               "children": [
+                {
+                 "type": "box",
+                 "style": "gd_cell",
+                 "w": "100%",
+                 "h": "100%",
+                 "flow": "column",
+                 "main": "center",
+                 "cross": "start",
+                 "style_if": {
+                  "active": "gd_cell_on",
+                  "active & sel & !dim": "gd_cell_sel",
+                  "dim": "gd_dimmed"
+                 },
+                 "children": [
+                  {
+                   "type": "rich",
+                   "style": "gd_cell_title",
+                   "spans": [
+                    {
+                     "text": "{reg}",
+                     "style": "gd_sp_reg"
+                    },
+                    {
+                     "text": "{rec}",
+                     "style": "gd_sp_rec"
+                    },
+                    {
+                     "text": "{title}"
+                    },
+                    {
+                     "text": "{sep1}",
+                     "style": "gd_sp_sep"
+                    },
+                    {
+                     "text": "{sub}"
+                    },
+                    {
+                     "text": "{sep2}",
+                     "style": "gd_sp_sep"
+                    },
+                    {
+                     "text": "{plot}",
+                     "style": "gd_sp_plot"
+                    }
+                   ],
+                   "w": "100%",
+                   "visible": "w>84",
+                   "style_if": {
+                    "active & sel & !dim": "gd_ink"
+                   }
+                  },
+                  {
+                   "type": "label",
+                   "style": "gd_cell_time",
+                   "text": "{time}",
+                   "w": "100%",
+                   "long": "clip",
+                   "visible": "w>84",
+                   "style_if": {
+                    "active & sel & !dim": "gd_ink"
+                   }
+                  }
+                 ]
+                }
+               ]
+              }
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "label",
+     "style": "gd_msg",
+     "text": "{@Loading programme data …}",
+     "align": "center",
+     "visible": "loading"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "x": 432,
+   "y": 254,
+   "w": 1456,
+   "h": 698,
+   "children": [
+    {
+     "type": "box",
+     "x": "{now.x}",
+     "y": 0,
+     "w": 80,
+     "h": 694,
+     "visible": "now.on",
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_nowline",
+       "w": 3,
+       "h": 664,
+       "align": "top_mid",
+       "y": 30
+      },
+      {
+       "type": "box",
+       "style": "gd_nowdot",
+       "align": "top_mid",
+       "y": 24,
+       "w": 13,
+       "h": 13
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "x": 72,
+   "y": 1014,
+   "w": 1776,
+   "h": 40,
+   "flow": "row",
+   "cross": "center",
+   "gap": 34,
+   "style": "gd_foot",
+   "children": [
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_red",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "-2h"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_green",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "+2h"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_yellow",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "{hint.view}"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "gd_key gd_key_blue",
+       "w": 18,
+       "h": 18
+      },
+      {
+       "type": "label",
+       "style": "gd_hint",
+       "text": "{@Groups}"
+      }
+     ]
+    },
+    {
+     "type": "label",
+     "style": "gd_hint",
+     "text": "{@CH+/- group}"
+    },
+    {
+     "type": "label",
+     "style": "gd_hint",
+     "text": "{@OK switch}"
+    },
+    {
+     "type": "label",
+     "style": "gd_hint",
+     "text": "{hint.long}"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "gd_pop",
+   "w": 820,
+   "flow": "column",
+   "scroll": true,
+   "align": "center",
+   "visible": "popup",
+   "children": [
+    {
+     "type": "label",
+     "style": "gd_pop_title",
+     "text": "{@Channel groups}"
+    },
+    {
+     "type": "list",
+     "items": "groups",
+     "w": "100%",
+     "flow": "row_wrap",
+     "templates": {
+      "group": {
+       "type": "box",
+       "style": "gd_pop_item",
+       "w": "50%",
+       "states": {
+        "focused": "sel"
+       },
+       "children": [
+        {
+         "type": "label",
+         "style": "gd_pop_label",
+         "text": "{label}",
+         "w": "100%",
+         "long": "dots",
+         "style_if": {
+          "cur": "gd_on",
+          "sel": "gd_pop_label_sel"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

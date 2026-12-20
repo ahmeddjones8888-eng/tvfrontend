@@ -20,6 +20,10 @@ software. `package.sh` copies this file and the licence texts into the package
 | Chromium CDM interface headers (via Kodi inputstream.adaptive) | - | BSD-3-Clause | DRM (`src/app/cdm.cpp`) | `licenses/cdm.txt` |
 | GCC runtime (libstdc++, libgcc) | SDK GCC, linked statically | GPL-3.0 with the GCC Runtime Library Exception | C++ runtime of `cdm.cpp` | - (the exception allows distribution without further conditions) |
 | [Lato](https://www.latofonts.com) | 2.0 (Debian) | OFL-1.1 | user interface font | `res/fonts/LICENSE-Lato.txt` |
+| [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) | - | OFL-1.1 | font of the skin "Glass" | `res/skins/glass/fonts/OFL.txt` |
+| [Archivo](https://github.com/Omnibus-Type/Archivo) | - | OFL-1.1 | font of the skin "Contrast" | `res/skins/contrast/fonts/OFL.txt` |
+| [Outfit](https://github.com/Outfitio/Outfit-Fonts) | - | OFL-1.1 | font of the skin "Cinema" | `res/skins/cinema/fonts/OFL.txt` |
+| [IBM Plex Sans](https://github.com/IBM/plex) | - | OFL-1.1 | font of the skin "Modern" | `res/skins/modern/fonts/OFL.txt` |
 | [Bedstead](https://bjh21.me.uk/bedstead/) | - | CC0-1.0 | teletext font | `res/fonts/README-bedstead.txt` |
 | [dash.js](https://github.com/Dash-Industry-Forum/dash.js) | 4.7.4 | BSD-3-Clause | MPEG-DASH in HbbTV apps | `res/hbbtv/LICENSE-dashjs.txt` |
 | CA certificates (Mozilla CA list via Ubuntu's `ca-certificates`) | as of 2026-11-01 | MPL-2.0 | HTTPS trust store (`res/ca-certificates.crt`) | `licenses/MPL-2.0.txt` |

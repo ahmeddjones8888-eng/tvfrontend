@@ -1,0 +1,230 @@
+{
+ "type": "box",
+ "style": "banner",
+ "w": 1920,
+ "h": 240,
+ "align": "bottom_mid",
+ "flow": "row",
+ "cross": "center",
+ "show": {
+  "ms": 180,
+  "y": 240
+ },
+ "hide": {
+  "ms": 140,
+  "y": 240
+ },
+ "children": [
+  {
+   "type": "bar",
+   "id": "bar",
+   "style": "c_bar",
+   "indicator": "c_bar_ind",
+   "value": "now.progress",
+   "float": true,
+   "x": -72,
+   "y": 0,
+   "w": 1920,
+   "h": 6
+  },
+  {
+   "type": "label",
+   "style": "c_num",
+   "text": "{ch.num}",
+   "visible": "ch.num"
+  },
+  {
+   "type": "box",
+   "grow": 1,
+   "flow": "column",
+   "gap": 6,
+   "children": [
+    {
+     "type": "label",
+     "style": "c_name",
+     "text": "{ch.name}",
+     "case": "upper",
+     "w": "100%",
+     "long": "dots"
+    },
+    {
+     "type": "label",
+     "style": "c_title",
+     "text": "{now.title}",
+     "w": "100%",
+     "long": "dots"
+    },
+    {
+     "type": "box",
+     "w": "100%",
+     "flow": "row",
+     "cross": "center",
+     "gap": 16,
+     "children": [
+      {
+       "type": "label",
+       "style": "c_time",
+       "text": "{now.time}",
+       "visible": "now.time"
+      },
+      {
+       "type": "label",
+       "style": "c_sub",
+       "text": "{now.sub}",
+       "grow": 1,
+       "long": "dots"
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "w": "100%",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "box",
+       "style": "tag_on",
+       "visible": "video",
+       "children": [
+        {
+         "type": "label",
+         "style": "tag_on_text",
+         "text": "{video}"
+        }
+       ]
+      },
+      {
+       "type": "list",
+       "items": "audio",
+       "flow": "row",
+       "cross": "center",
+       "gap": 10,
+       "templates": {
+        "item": {
+         "type": "box",
+         "style": "tag",
+         "children": [
+          {
+           "type": "label",
+           "style": "tag_text",
+           "text": "{text}"
+          }
+         ]
+        },
+        "current": {
+         "type": "box",
+         "style": "tag_on",
+         "children": [
+          {
+           "type": "label",
+           "style": "tag_on_text",
+           "text": "{text}"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "flow": "column",
+   "cross": "end",
+   "gap": 2,
+   "children": [
+    {
+     "type": "label",
+     "style": "c_clock",
+     "text": "{clock}"
+    },
+    {
+     "type": "label",
+     "style": "c_left",
+     "text": "{now.left}",
+     "case": "upper"
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "children": [
+      {
+       "type": "label",
+       "style": "c_next",
+       "text": "{@Next}  {next.time}",
+       "case": "upper",
+       "visible": "!rec & next.time"
+      },
+      {
+       "type": "label",
+       "style": "c_next",
+       "text": "{next.time}",
+       "visible": "rec"
+      },
+      {
+       "type": "label",
+       "style": "c_next_title",
+       "text": "{next.title}",
+       "long": "dots"
+      }
+     ],
+     "w": "100%",
+     "main": "end"
+    },
+    {
+     "type": "box",
+     "flow": "row",
+     "cross": "center",
+     "gap": 10,
+     "visible": "rx.on & rx.snr",
+     "children": [
+      {
+       "type": "label",
+       "style": "c_small",
+       "text": "SNR {rx.snr}"
+      },
+      {
+       "type": "bar",
+       "style": "c_bar",
+       "indicator": "rx_ind",
+       "value": "rx.snr_v",
+       "w": 70,
+       "h": 6,
+       "indicator_if": {
+        "rx.level=1": "rx_good",
+        "rx.level=2": "rx_weak",
+        "rx.level=3": "rx_bad"
+       }
+      },
+      {
+       "type": "label",
+       "style": "c_small",
+       "text": "{rx.ca}",
+       "visible": "rx.ca"
+      }
+     ]
+    }
+   ],
+   "w": 540
+  },
+  {
+   "type": "box",
+   "id": "seek",
+   "style": "seek",
+   "float": true,
+   "visible": "seek.on",
+   "children": [
+    {
+     "type": "label",
+     "style": "seek_text",
+     "text": "{seek.text}"
+    }
+   ]
+  }
+ ]
+}
