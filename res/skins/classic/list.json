@@ -1,10 +1,11 @@
 {
  "type": "box",
+ "w": "100%",
+ "h": "100%",
+ "zoom": 0.5,
  "style": "sl_root",
- "w": 1920,
- "h": 1080,
  "params": {
-  "rows": 10
+  "rows": "@rows.count"
  },
  "children": [
   {
@@ -12,14 +13,15 @@
    "style": "sl_head",
    "x": 0,
    "y": 0,
-   "w": 1920,
+   "w": "100%",
    "h": 50,
    "children": [
     {
      "type": "label",
      "style": "sl_h1",
      "text": "{@All services}  ·  {source}  ·  {view}",
-     "w": 1100,
+     "w": "fill",
+     "right": 796,
      "long": "dots",
      "x": 24,
      "y": 12
@@ -30,7 +32,8 @@
      "text": "{kind}  ·  {enc}  ·  {lang}  ·  {count} {@services}",
      "w": 760,
      "long": "dots",
-     "x": 1136,
+     "align": "top_right",
+     "x": -24,
      "y": 12,
      "visible": "!note"
     },
@@ -40,125 +43,141 @@
      "text": "{note}",
      "w": 760,
      "long": "dots",
-     "x": 1136,
+     "align": "top_right",
+     "x": -24,
      "y": 12,
      "visible": "note"
     }
    ]
   },
   {
-   "type": "list",
-   "items": "rows",
-   "templates": {
-    "row": {
-     "type": "box",
-     "w": 1920,
-     "h": 97,
-     "children": [
-      {
+   "type": "box",
+   "x": 0,
+   "y": 50,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 50,
+   "children": [
+    {
+     "type": "list",
+     "items": "rows",
+     "templates": {
+      "row": {
        "type": "box",
-       "style": "sl_row",
-       "x": 0,
-       "y": 0,
-       "w": 1920,
-       "h": 96,
-       "states": {
-        "focused": "sel"
-       },
+       "w": "100%",
+       "h": "row",
        "children": [
         {
-         "type": "label",
-         "style": "sl_group",
-         "text": "{group}",
-         "x": 24,
-         "y": 4,
-         "visible": "group"
-        },
-        {
          "type": "box",
-         "x": 24,
-         "y": 23,
-         "w": 900,
-         "flow": "row",
+         "style": "sl_row",
+         "x": 0,
+         "y": 0,
+         "w": "100%",
+         "h": "fill",
+         "bottom": 1,
+         "states": {
+          "focused": "sel"
+         },
          "children": [
           {
-           "type": "label",
-           "style": "sl_name",
-           "text": "{lcn}  ",
-           "visible": "lcn"
-          },
-          {
-           "type": "label",
-           "style": "sl_name",
-           "text": "{name}",
-           "grow": 1,
-           "long": "dots"
+           "type": "box",
+           "align": "left_mid",
+           "w": "100%",
+           "h": 96,
+           "children": [
+            {
+             "type": "label",
+             "style": "sl_group",
+             "text": "{group}",
+             "x": 24,
+             "y": 4,
+             "visible": "group"
+            },
+            {
+             "type": "box",
+             "x": 24,
+             "y": 23,
+             "w": 900,
+             "flow": "row",
+             "children": [
+              {
+               "type": "label",
+               "style": "sl_name",
+               "text": "{lcn}  ",
+               "visible": "lcn"
+              },
+              {
+               "type": "label",
+               "style": "sl_name",
+               "text": "{name}",
+               "grow": 1,
+               "long": "dots"
+              }
+             ]
+            },
+            {
+             "type": "label",
+             "style": "sl_facts",
+             "text": "{facts}",
+             "w": 900,
+             "long": "dots",
+             "x": 24,
+             "y": 62
+            },
+            {
+             "type": "label",
+             "style": "sl_tag",
+             "text": "{@CHANNEL}",
+             "x": 936,
+             "y": 29,
+             "visible": "channel"
+            },
+            {
+             "type": "label",
+             "style": "sl_langs",
+             "text": "{langs}",
+             "w": "fill",
+             "right": 24,
+             "long": "dots",
+             "x": 1000,
+             "y": 26
+            },
+            {
+             "type": "label",
+             "style": "sl_ca",
+             "text": "{ca}",
+             "w": "fill",
+             "right": 24,
+             "long": "dots",
+             "x": 1000,
+             "y": 62,
+             "style_if": {
+              "enc": "sl_enc"
+             }
+            }
+           ]
           }
          ]
         },
         {
-         "type": "label",
-         "style": "sl_facts",
-         "text": "{facts}",
-         "w": 900,
-         "long": "dots",
-         "x": 24,
-         "y": 62
-        },
-        {
-         "type": "label",
-         "style": "sl_tag",
-         "text": "{@CHANNEL}",
-         "x": 936,
-         "y": 29,
-         "visible": "channel"
-        },
-        {
-         "type": "label",
-         "style": "sl_langs",
-         "text": "{langs}",
-         "w": 896,
-         "long": "dots",
-         "x": 1000,
-         "y": 26
-        },
-        {
-         "type": "label",
-         "style": "sl_ca",
-         "text": "{ca}",
-         "w": 896,
-         "long": "dots",
-         "x": 1000,
-         "y": 62,
-         "style_if": {
-          "enc": "sl_enc"
-         }
+         "type": "box",
+         "style": "sl_line",
+         "align": "bottom_left",
+         "w": "100%",
+         "h": 1
         }
        ]
-      },
-      {
-       "type": "box",
-       "style": "sl_line",
-       "x": 0,
-       "y": 96,
-       "w": 1920,
-       "h": 1
       }
-     ]
-    }
-   },
-   "x": 0,
-   "y": 50,
-   "w": 1920,
-   "flow": "column"
-  },
-  {
-   "type": "box",
-   "x": 0,
-   "y": 50,
-   "w": 1920,
-   "h": 980,
-   "children": [
+     },
+     "zoom": 1,
+     "x": 0,
+     "y": 0,
+     "w": "fill",
+     "h": "fill",
+     "row_h": 97,
+     "flow": "column",
+     "bottom": 10
+    },
     {
      "type": "label",
      "style": "sl_msg",
@@ -172,11 +191,12 @@
   },
   {
    "type": "box",
-   "style": "gd_foot",
+   "align": "bottom_left",
    "x": 0,
-   "y": 1030,
-   "w": 1920,
+   "y": 0,
+   "w": "fill",
    "h": 50,
+   "style": "gd_foot",
    "flow": "row",
    "main": "center",
    "cross": "center",
@@ -257,6 +277,7 @@
   {
    "type": "box",
    "style": "gd_pop",
+   "zoom": 1,
    "w": 900,
    "flow": "column",
    "scroll": true,

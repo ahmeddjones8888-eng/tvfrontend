@@ -24,6 +24,12 @@ skin of styles only, the layouts are Classic's), **Glass**, **Contrast** and
   the TV and look at the result). These are not stored.
 - The stored settings are `ui.skin` and `ui.skin.<group>`.
 
+The size of the lists (Settings, "Appearance": small 85 %, normal, large 115 %,
+very large 130 %) and the hours of the time grid (2, 3 or 4) go with every
+skin; OK on these rows shows the guide while they are chosen. They are stored
+as `ui.size` and `ui.guide_span`; `SIZE <percent> [hours]` sets them over the
+debug port.
+
 Groups of screens: `banner` (banner, number, timeshift, message, busy),
 `guide` (channel list and programme guide), `list` (all services), `info`
 (programme information), `radio`, `recordings` (the recordings and the dialog to
@@ -100,8 +106,10 @@ A layout is a tree of nodes. Every node is an object:
 |---|---|
 | `type` | `box` (default), `label`, `rich`, `image`, `bar`, `spinner`, `list` |
 | `id` | a name the code may look the widget up by (the banner: `bar`, `seek`) |
-| `x`, `y`, `w`, `h` | pixels (the screen is 1920x1080), `"content"`, `"50%"` of the parent, or a template with a value in it (`"{x}"`: pixels the code gives, followed as the value changes) |
+| `x`, `y`, `w`, `h` | pixels (the screen is 1920x1080), `"content"`, `"50%"` of the parent, `"fill"` (`w`, `h`: from `x`/`y` on all the room in the parent, less `right`/`bottom`), or a template with a value in it (`"{x}"`: pixels the code gives, followed as the value changes) |
 | `align` | `top_left`, `top_mid`, `top_right`, `left_mid`, `center`, `right_mid`, `bottom_left`, `bottom_mid`, `bottom_right`; `x`/`y` are then offsets |
+| `right`, `bottom` | what `"fill"` leaves free after it |
+| `zoom` | the share (0 to 1) of the size of the lists this node and what is in it go along with, see "Sizes" |
 | `flow` | lays the children out: `row`, `column`, `row_wrap` |
 | `main`, `cross`, `track` | in a flow: `start`, `center`, `end`, `between`, `around`, `evenly` |
 | `gap` | space between the children of a flow |
@@ -147,8 +155,38 @@ A font named `"14 symbols"` (or `"22 symbols"`) is the set of symbols LVGL
 brings along, for texts that are symbols only.
 
 The root node may have `params`: numbers the code of the screen lays things
-out by (see the values of the screen), and `show` and `hide`: `{"ms": 200, "fade": true, "x": 0,
+out by (see the values of the screen, and "Sizes" for those that come of a
+list), and `show` and `hide`: `{"ms": 200, "fade": true, "x": 0,
 "y": 36}` - the view fades and/or moves in from that offset (and out to it).
+
+### Sizes
+
+The viewer chooses how large the lists are. A layout whose root has a `zoom`
+goes along with it; one without stays as it was designed. `zoom` is a share:
+with `1` everything in the node - fonts, places, sizes, padding - grows by all
+of the chosen size, with `0.5` by half of it, with `0` not at all; a node
+without it has that of its parent. The layouts of TVF take `0.5` for the frame
+(heads, details, hints) and `1` for the rows. No text is made smaller than 18
+pixels (what is designed smaller stays).
+
+What grows needs room, so such a layout says where things end and not how wide
+they are: `"100%"`, `"fill"` with `right` and `bottom`, and `align` for what
+belongs to the right or the bottom edge. `fill` needs a parent whose size is
+known before it is laid out (a number, `"100%"` or `"fill"`, not `"content"`
+or `grow`).
+
+The rows of a page: a list with `row_h` (the height a row is designed for) and
+a height of its own shows as many rows as fit and stretches them to fill it;
+the template takes the result with `"h": "row"`. The code asks for the number
+by `params`: `"rows": "@rows.count"` is the number of rows of the list `rows`,
+`"prog_w": "@marks.width"` the width of the list `marks`.
+
+```json
+{"type": "box", "w": "100%", "h": "100%", "zoom": 0.5, "params": {"rows": "@rows.count"}, "children": [
+  {"type": "box", "x": 72, "y": 136, "w": "fill", "right": 72, "h": "fill", "bottom": 138, "children": [
+    {"type": "list", "items": "rows", "zoom": 1, "w": "fill", "h": "fill", "row_h": 92, "gap": 10, "flow": "column",
+     "templates": {"row": {"type": "box", "w": "100%", "h": "row", "children": []}}}]}]}
+```
 
 ### Templates and conditions
 
@@ -156,7 +194,8 @@ out by (see the values of the screen), and `show` and `hide`: `{"ms": 200, "fade
   field of the item, then a value of the screen), `{@Text}` is a text of the
   UI in the user's language (its English form; add it to `res/lang/*.json`).
 - A condition: `key` (set, and not `0`), `!key`, `key=text`, `key!=text`,
-  `key<N`, `key>N` (numbers), several joined with ` & `.
+  `key<N`, `key>N` (numbers; `key>Npx`: a measure that grows with the size),
+  several joined with ` & `.
 
 ### Values of the screens
 
@@ -178,7 +217,7 @@ the programme now and next and the time grid (`grid` = 1).
   open), `clock`, `date`, and of the selected row `sel.num`, `sel.name`,
   `sel.logo`, `sel.has` (a programme is known), `sel.time`, `sel.progress`
   and the parts of its description (below) as `sel.title` ...
-- List `marks` (the time ruler, kind `mark`): `text`, `x`.
+- List `marks` (the time ruler, kind `mark`): `text`, `x`, `w`.
 - List `rows` (kind `row`): `sel`, `group` (a group starts here: its name),
   `logo`, `num`, `name`, `on` (the channel playing), `region` (the row is a
   regional variant of the channel above it), `regions` (the hint "9
@@ -188,15 +227,15 @@ the programme now and next and the time grid (`grid` = 1).
   The node with the id `prog` is the programme part of a row (the pointer
   tells channel and programme apart by it), `regions` the hint to click.
 - List `cells` of each row (kind `cell`, the time grid): `x`, `w` (pixels,
-  for `"x": "{x}"`), `inner` (`w` less 18), `time`, `active` (it runs now),
+  for `"x": "{x}"`), `time`, `active` (it runs now),
   `dim` and the description `title` ...
 - A description is given in parts, for a `rich` text: `reg` (the mark of a
   regional programme), `rec` (the mark of a recording), `title`, `sep1`,
   `sub`, `sep2`, `plot` (the separators are empty where what follows is).
 - List `groups` (kind `group`, the group selection): `label`, `sel`, `cur`.
 - `params`: `rows` (rows of a page, at most 16; default 10) and `prog_w` (the
-  width in pixels that three hours take: `x` and `w` of the cells, `x` of the
-  marks and `now.x` are counted in it; default 1500).
+  width in pixels of the hours shown: `x` and `w` of the cells and the marks
+  and `now.x` are counted in it; default 1500).
 
 All services (`list.json`): `source`, `grouping`, `filter` (empty: none),
 `view` (these two in one text), `kind`, `enc`, `lang`, `count`, `note` (a note
@@ -251,11 +290,13 @@ the row being edited is kept above it.
 ## Trying a skin on the PC
 
 `tools/uitest` renders the UI without a TV (DEVELOPMENT.md): the commands
-`skin:<id>` and `skin:<group>=<id>` choose a skin, `osd`, `rx`, `number`,
+`skin:<id>` and `skin:<group>=<id>` choose a skin, `size:<percent>` the size
+of the lists, `span:<hours>` the time the guide shows, `osd`, `rx`, `number`,
 `tshift`, `toast`, `error`, `buffering`, `open` (the guide), `info`, `settings`, `recs`,
 `rec`, `choice`, `radio`, `svc:<file>` show the screens, `shot`
 writes a picture; `wait:<ms>` and `snap` catch a transition half way. With
 `UITEST_SIM=1` the clock is the tool's own, so two runs give the same pictures.
+`UITEST_LANG=de` shows the texts of that language.
 
 ## For the code of a screen
 

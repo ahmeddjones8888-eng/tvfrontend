@@ -18,6 +18,9 @@ typedef struct {
     /* search the network for tvh servers: the result comes with
      * settings_servers; NULL = no search row */
     void (*find)(void);
+    /* the guide in view (or gone again) while its size or its time span is
+     * chosen; grid: the time grid, else now and next. NULL = not there */
+    void (*guide)(int on, int grid);
 } settings_actions;
 
 /* a tvh server found in the network */
@@ -27,8 +30,9 @@ typedef struct {
     int http_port, htsp_port;
 } settings_server;
 
-/* the skins of the settings stored take effect (at the start, and when the page closes: it shows a choice at once) */
-void settings_skins_apply(void);
+/* the looks stored (skins, size of the lists, time span of the guide) take effect: at the start, and when the page
+ * closes, which shows a choice at once */
+void settings_looks_apply(void);
 void settings_init(const settings_actions *a);
 
 void settings_open(void);

@@ -38,6 +38,8 @@ const char *skin_name(int i);
 void skin_select(const char *group, const char *id);
 /* the groups a skin can be chosen for, NULL after the last */
 const char *skin_group(int i);
+/* how large, in percent of what the skins are designed for: the layouts that go along with it ("zoom") are built anew */
+void skin_size(int percent);
 /* read all files again (development: a skin edited on the TV) */
 void skin_reload(void);
 
@@ -70,7 +72,7 @@ lv_obj_t *skin_item_obj(skin_view *v, const char *key, int index, const char *id
 int skin_item_at(skin_view *v, const char *key, int x, int y);
 /* scroll what holds the list so that the item is seen */
 void skin_item_show(skin_view *v, const char *key, int index);
-/* a number of the layout's "params" (rows of a page, widths the code lays cells out by) */
+/* a number of the layout's "params" (rows of a page, widths the code lays cells out by; may come of its lists) */
 int skin_param(const skin_view *v, const char *name, int def);
 
 /* show or hide the view, with the transition of the skin */

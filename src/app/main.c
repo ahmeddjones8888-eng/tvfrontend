@@ -1814,13 +1814,15 @@ static int live_ok(void) {
 
 /* OK in the channel list (no dialog over it): short switches, long opens
  * the recording dialog (a channel with regions: shows them) - the Magic Remote has no INFO or REC key for apps */
-static int list_ok(void) { return epg_visible() && !choice_visible() && !recdlg_visible() && !app.pointer; }
+static int list_ok(void) {
+    return epg_visible() && !settings_visible() && !choice_visible() && !recdlg_visible() && !app.pointer;
+}
 
 /* Blue in the channel or service list: short the group selection, long
  * the other list (the remote sends no repeats of colour keys, so short
  * can only be decided on release) */
 static int list_blue(int key) {
-    return key == KEY_BLUE && (epg_visible() || svclist_visible()) && !choice_visible();
+    return key == KEY_BLUE && (epg_visible() || svclist_visible()) && !settings_visible() && !choice_visible();
 }
 
 /* ---- Basic settings (settings page) ----
@@ -1850,6 +1852,8 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.saver_dim")) snprintf(out, n, "1");
     else if (!strcmp(key, "ui.saver_dark")) snprintf(out, n, "5");
     else if (!strcmp(key, "ui.lang")) snprintf(out, n, "auto");
+    else if (!strcmp(key, "ui.size")) snprintf(out, n, "normal");
+    else if (!strcmp(key, "ui.guide_span")) snprintf(out, n, "3");
     else if (!strcmp(key, "ui.skin")) snprintf(out, n, "classic");
     else if (!strncmp(key, "ui.skin.", 8)) snprintf(out, n, "auto");
     else if (!strcmp(key, "radio.ta")) snprintf(out, n, "switch");
@@ -1871,6 +1875,16 @@ static void settings_restart(void) {
     mt_log("[app] settings changed - restarting");
     g_restart = 1;
     g_quit = 1;
+}
+
+/* the guide while its size is chosen on the settings page */
+static void settings_guide(int on, int grid) {
+    if (!on) {
+        epg_close();
+        return;
+    }
+    epg_open(app.channel > 0 ? app.channel : tvsrc_channel());
+    epg_view(grid);
 }
 
 static void open_settings(void) {
@@ -2238,6 +2252,12 @@ static void on_debug(const char *c) {
         else if (na == 2) skin_select(a, b);
         else if (na == 1) skin_select(NULL, a);
         mt_log("[app] skin %s %s", a, b);
+    } else if (!strncmp(c, "SIZE ", 5)) { /* SIZE <percent> [hours]: of the lists, and of the time grid (not stored) */
+        int pc = 100, h = 0;
+        sscanf(c + 5, "%d %d", &pc, &h);
+        skin_size(pc);
+        if (h) epg_span(h);
+        mt_log("[app] size %d%%, %d h", pc, h);
     } else if (!strncmp(c, "TRAFFIC ", 8)) { /* TRAFFIC 1|0: a traffic announcement of the channel on/off (test) */
         g_ta_test = atoi(c + 8) != 0;
         mt_log("[app] test: traffic announcement %s", g_ta_test ? "on" : "off");
@@ -2962,7 +2982,7 @@ int main(int argc, char *argv[]) {
         i18n_init(res, lang);
     }
     if (ui_init(ren, SCREEN_W, SCREEN_H, res) != 0) return 1;
-    settings_skins_apply(); /* before the screens are built */
+    settings_looks_apply(); /* before the screens are built */
     subs_actions sa = {subs_now_pts};
     radio_init(); /* the lowest: a channel without a picture */
     subs_init(&sa); /* lies below banner and menus */
@@ -3051,7 +3071,7 @@ int main(int argc, char *argv[]) {
     ttx_actions ta = {ttx_zap, sidedata_ttx_initial_page};
     ttx_init(res, &ta);
     choice_init();
-    static const settings_actions sta = {settings_restart, cfg_get, app_find};
+    static const settings_actions sta = {settings_restart, cfg_get, app_find, settings_guide};
     settings_init(&sta);
     saver_init(); /* topmost */
     /* power on/off: for kodi_request, and a TV that switches a panel TVF turned

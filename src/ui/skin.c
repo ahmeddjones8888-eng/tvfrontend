@@ -7,6 +7,7 @@
 #include "ui.h"
 
 #include <dirent.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +51,15 @@ static cJSON *read_json(const char *path, int must) {
     return j;
 }
 
+/* ---------------- Size ---------------- */
+
+/* How large the viewer wants it, in percent. A layout says with "zoom" which share of that its parts go along with
+ * (1 = all of it, 0.5 = half, none = always as designed): a node's "z" is what comes of it, in thousandths. */
+#define Z1 1000
+static int g_size = 100;
+
+static int32_t zoomed(int32_t v, int z) { return z == Z1 ? v : (v * z + (v < 0 ? -Z1 / 2 : Z1 / 2)) / Z1; }
+
 /* ---------------- Skins ---------------- */
 
 #define MAX_SKINS 16
@@ -70,6 +80,7 @@ typedef struct {
 typedef struct cstyle {
     struct cstyle *next;
     char name[48];
+    int z; /* the size it was made for */
     lv_style_t st[N_STATES];
     uint8_t has; /* bit per state */
 } cstyle;
@@ -94,10 +105,10 @@ static char g_res[256];
 static face g_faces[32];
 static int g_nfaces;
 
-/* fonts made, by the file they are from and their size; they go when no skin in use has them (fonts_sweep) */
+/* fonts made, by the file they are from and their size; they go when no skin in use has them (sweep) */
 typedef struct {
     const void *data;
-    int px;
+    int px, z;
     uint32_t skins; /* that asked for it, a bit each */
     lv_font_t *font;
 } made_font;
@@ -159,20 +170,34 @@ static face *face_of(skin *sk, const char *name) {
     return NULL;
 }
 
+/* the symbols of LVGL (arrows, dots) come from Montserrat, which there is in a few sizes only */
+static const lv_font_t *symbols(int px, int z) {
+    int want = zoomed(px >= 20 ? 22 : 14, z);
+    return want >= 25   ? &lv_font_montserrat_28
+           : want >= 20 ? &lv_font_montserrat_22
+           : want >= 16 ? &lv_font_montserrat_18
+                        : &lv_font_montserrat_14;
+}
+
+#define SMALL_PX 18 /* no text is made smaller than this; what is designed smaller stays as it is */
+
 /* "34 bold": size and face ("regular" when none is named) */
-static const lv_font_t *font_of(skin *sk, const char *spec) {
+static const lv_font_t *font_of(skin *sk, const char *spec, int z) {
     char fname[24] = "regular";
     int px = 0;
     sscanf(spec, "%d %23s", &px, fname);
     if (px < 6 || px > 400) px = 24;
-    /* "14 symbols": the symbols of LVGL themselves (no detour over the fallback of a text font) */
-    if (!strcmp(fname, "symbols")) return px >= 20 ? &lv_font_montserrat_22 : &lv_font_montserrat_14;
+    const lv_font_t *sym = symbols(px, z);
+    /* "14 symbols": the symbols themselves (no detour over the fallback of a text font) */
+    if (!strcmp(fname, "symbols")) return sym;
+    if (z < Z1) px = px <= SMALL_PX ? px : LV_MAX(zoomed(px, z), SMALL_PX);
+    else px = zoomed(px, z);
     face *f = face_of(sk, fname);
     if ((!f || !f->data) && strcmp(fname, "regular")) f = face_of(sk, "regular");
     if (!f || !f->data) return LV_FONT_DEFAULT;
     uint32_t bit = 1u << (sk - g_skins);
     for (int i = 0; i < g_nfonts; i++) {
-        if (g_fonts[i].data != f->data || g_fonts[i].px != px) continue;
+        if (g_fonts[i].data != f->data || g_fonts[i].px != px || g_fonts[i].z != z) continue;
         g_fonts[i].skins |= bit;
         return g_fonts[i].font;
     }
@@ -187,10 +212,10 @@ static const lv_font_t *font_of(skin *sk, const char *spec) {
         mt_log("[skin] %s: font \"%s\" could not be made", sk->id, spec);
         return LV_FONT_DEFAULT;
     }
-    /* the symbols of LVGL (arrows, dots) come from Montserrat */
-    font->fallback = px >= 20 ? &lv_font_montserrat_22 : &lv_font_montserrat_14;
+    font->fallback = sym;
     g_fonts[g_nfonts].data = f->data;
     g_fonts[g_nfonts].px = px;
+    g_fonts[g_nfonts].z = z;
     g_fonts[g_nfonts].skins = bit;
     g_fonts[g_nfonts++].font = font;
     return font;
@@ -198,10 +223,11 @@ static const lv_font_t *font_of(skin *sk, const char *spec) {
 
 static int num(const cJSON *v) { return cJSON_IsNumber(v) ? v->valueint : cJSON_IsTrue(v) ? 1 : 0; }
 
-static void set_prop(skin *sk, lv_style_t *st, const char *k, const cJSON *v, const cJSON *def) {
+static void set_prop(skin *sk, lv_style_t *st, const char *k, const cJSON *v, const cJSON *def, int z) {
     lv_color_t c;
     int a;
     const char *s = cJSON_IsString(v) ? v->valuestring : NULL;
+    int32_t px = zoomed(num(v), z); /* a measure */
 #define IS(name) (!strcmp(k, name))
 #define HAS(name) (cJSON_GetObjectItemCaseSensitive(def, name) != NULL)
     if (IS("bg")) {
@@ -223,8 +249,8 @@ static void set_prop(skin *sk, lv_style_t *st, const char *k, const cJSON *v, co
     else if (IS("grad_stops")) {
         lv_style_set_bg_main_stop(st, num(cJSON_GetArrayItem(v, 0)));
         lv_style_set_bg_grad_stop(st, num(cJSON_GetArrayItem(v, 1)));
-    } else if (IS("radius")) lv_style_set_radius(st, num(v));
-    else if (IS("border")) lv_style_set_border_width(st, num(v));
+    } else if (IS("radius")) lv_style_set_radius(st, px);
+    else if (IS("border")) lv_style_set_border_width(st, num(v) > 0 && px < 1 ? 1 : px);
     else if (IS("border_color")) {
         if (!s || !color_of(sk, s, &c, &a)) return;
         lv_style_set_border_color(st, c);
@@ -237,54 +263,54 @@ static void set_prop(skin *sk, lv_style_t *st, const char *k, const cJSON *v, co
         if (s && strstr(s, "top")) side |= LV_BORDER_SIDE_TOP;
         if (s && strstr(s, "bottom")) side |= LV_BORDER_SIDE_BOTTOM;
         lv_style_set_border_side(st, side ? (lv_border_side_t) side : LV_BORDER_SIDE_FULL);
-    } else if (IS("outline")) lv_style_set_outline_width(st, num(v));
+    } else if (IS("outline")) lv_style_set_outline_width(st, num(v) > 0 && px < 1 ? 1 : px);
     else if (IS("outline_color")) {
         if (!s || !color_of(sk, s, &c, &a)) return;
         lv_style_set_outline_color(st, c);
         if (a >= 0) lv_style_set_outline_opa(st, (lv_opa_t) a);
-    } else if (IS("outline_pad")) lv_style_set_outline_pad(st, num(v));
-    else if (IS("shadow")) lv_style_set_shadow_width(st, num(v));
+    } else if (IS("outline_pad")) lv_style_set_outline_pad(st, px);
+    else if (IS("shadow")) lv_style_set_shadow_width(st, px);
     else if (IS("shadow_color")) {
         if (!s || !color_of(sk, s, &c, &a)) return;
         lv_style_set_shadow_color(st, c);
         if (a >= 0 && !HAS("shadow_opa")) lv_style_set_shadow_opa(st, (lv_opa_t) a);
     } else if (IS("shadow_opa")) lv_style_set_shadow_opa(st, (lv_opa_t) num(v));
-    else if (IS("shadow_x")) lv_style_set_shadow_offset_x(st, num(v));
-    else if (IS("shadow_y")) lv_style_set_shadow_offset_y(st, num(v));
-    else if (IS("shadow_spread")) lv_style_set_shadow_spread(st, num(v));
+    else if (IS("shadow_x")) lv_style_set_shadow_offset_x(st, px);
+    else if (IS("shadow_y")) lv_style_set_shadow_offset_y(st, px);
+    else if (IS("shadow_spread")) lv_style_set_shadow_spread(st, px);
     else if (IS("pad")) {
-        lv_style_set_pad_left(st, num(v));
-        lv_style_set_pad_right(st, num(v));
-        lv_style_set_pad_top(st, num(v));
-        lv_style_set_pad_bottom(st, num(v));
+        lv_style_set_pad_left(st, px);
+        lv_style_set_pad_right(st, px);
+        lv_style_set_pad_top(st, px);
+        lv_style_set_pad_bottom(st, px);
     } else if (IS("pad_hor")) {
-        lv_style_set_pad_left(st, num(v));
-        lv_style_set_pad_right(st, num(v));
+        lv_style_set_pad_left(st, px);
+        lv_style_set_pad_right(st, px);
     } else if (IS("pad_ver")) {
-        lv_style_set_pad_top(st, num(v));
-        lv_style_set_pad_bottom(st, num(v));
-    } else if (IS("pad_left")) lv_style_set_pad_left(st, num(v));
-    else if (IS("pad_right")) lv_style_set_pad_right(st, num(v));
-    else if (IS("pad_top")) lv_style_set_pad_top(st, num(v));
-    else if (IS("pad_bottom")) lv_style_set_pad_bottom(st, num(v));
+        lv_style_set_pad_top(st, px);
+        lv_style_set_pad_bottom(st, px);
+    } else if (IS("pad_left")) lv_style_set_pad_left(st, px);
+    else if (IS("pad_right")) lv_style_set_pad_right(st, px);
+    else if (IS("pad_top")) lv_style_set_pad_top(st, px);
+    else if (IS("pad_bottom")) lv_style_set_pad_bottom(st, px);
     else if (IS("gap")) {
-        lv_style_set_pad_row(st, num(v));
-        lv_style_set_pad_column(st, num(v));
-    } else if (IS("gap_row")) lv_style_set_pad_row(st, num(v));
-    else if (IS("gap_col")) lv_style_set_pad_column(st, num(v));
-    else if (IS("margin_left")) lv_style_set_margin_left(st, num(v));
-    else if (IS("margin_right")) lv_style_set_margin_right(st, num(v));
-    else if (IS("margin_top")) lv_style_set_margin_top(st, num(v));
-    else if (IS("margin_bottom")) lv_style_set_margin_bottom(st, num(v));
+        lv_style_set_pad_row(st, px);
+        lv_style_set_pad_column(st, px);
+    } else if (IS("gap_row")) lv_style_set_pad_row(st, px);
+    else if (IS("gap_col")) lv_style_set_pad_column(st, px);
+    else if (IS("margin_left")) lv_style_set_margin_left(st, px);
+    else if (IS("margin_right")) lv_style_set_margin_right(st, px);
+    else if (IS("margin_top")) lv_style_set_margin_top(st, px);
+    else if (IS("margin_bottom")) lv_style_set_margin_bottom(st, px);
     else if (IS("color")) {
         if (!s || !color_of(sk, s, &c, &a)) return;
         lv_style_set_text_color(st, c);
         if (a >= 0 && !HAS("text_opa")) lv_style_set_text_opa(st, (lv_opa_t) a);
     } else if (IS("text_opa")) lv_style_set_text_opa(st, (lv_opa_t) num(v));
     else if (IS("font")) {
-        if (s) lv_style_set_text_font(st, font_of(sk, s));
-    } else if (IS("letter_space")) lv_style_set_text_letter_space(st, num(v));
-    else if (IS("line_space")) lv_style_set_text_line_space(st, num(v));
+        if (s) lv_style_set_text_font(st, font_of(sk, s, z));
+    } else if (IS("letter_space")) lv_style_set_text_letter_space(st, px);
+    else if (IS("line_space")) lv_style_set_text_line_space(st, px);
     else if (IS("text_align"))
         lv_style_set_text_align(st, s && !strcmp(s, "center")  ? LV_TEXT_ALIGN_CENTER
                                     : s && !strcmp(s, "right") ? LV_TEXT_ALIGN_RIGHT
@@ -295,17 +321,18 @@ static void set_prop(skin *sk, lv_style_t *st, const char *k, const cJSON *v, co
         lv_style_set_image_recolor(st, c);
         lv_style_set_image_recolor_opa(st, (lv_opa_t) (a >= 0 ? a : 255));
     } else if (IS("image_opa")) lv_style_set_image_opa(st, (lv_opa_t) num(v));
-    else if (IS("max_width")) lv_style_set_max_width(st, num(v));
-    else if (IS("min_width")) lv_style_set_min_width(st, num(v));
-    else if (IS("max_height")) lv_style_set_max_height(st, num(v));
-    else if (IS("min_height")) lv_style_set_min_height(st, num(v));
+    else if (IS("max_width")) lv_style_set_max_width(st, px);
+    else if (IS("min_width")) lv_style_set_min_width(st, px);
+    else if (IS("max_height")) /* (grown, it still has to fit on the screen) */
+        lv_style_set_max_height(st, z > Z1 ? LV_MIN(px, lv_display_get_vertical_resolution(NULL) * 9 / 10) : px);
+    else if (IS("min_height")) lv_style_set_min_height(st, px);
     else if (IS("clip_corner")) lv_style_set_clip_corner(st, num(v) != 0);
-    else if (IS("arc_width")) lv_style_set_arc_width(st, num(v));
+    else if (IS("arc_width")) lv_style_set_arc_width(st, num(v) > 0 && px < 1 ? 1 : px);
     else if (IS("arc_color")) {
         if (s && color_of(sk, s, &c, &a)) lv_style_set_arc_color(st, c);
     } else if (IS("arc_rounded")) lv_style_set_arc_rounded(st, num(v) != 0);
-    else if (IS("translate_x")) lv_style_set_translate_x(st, num(v));
-    else if (IS("translate_y")) lv_style_set_translate_y(st, num(v));
+    else if (IS("translate_x")) lv_style_set_translate_x(st, px);
+    else if (IS("translate_y")) lv_style_set_translate_y(st, px);
     else if (!IS("extends")) mt_log("[skin] %s: style property \"%s\" unknown", sk->id, k);
 #undef IS
 #undef HAS
@@ -334,27 +361,27 @@ static void style_fill(skin *sk, cstyle *cs, const cJSON *def, int depth) {
         if (state) {
             const cJSON *q;
             cs->has |= (uint8_t) (1 << state);
-            cJSON_ArrayForEach(q, p) set_prop(sk, &cs->st[state], q->string, q, p);
+            cJSON_ArrayForEach(q, p) set_prop(sk, &cs->st[state], q->string, q, p, cs->z);
         } else {
             cs->has |= 1;
-            set_prop(sk, &cs->st[0], p->string, p, def);
+            set_prop(sk, &cs->st[0], p->string, p, def, cs->z);
         }
     }
 }
 
 /* the style of a span of a "rich" text: the text properties of a style (names or inline) */
-static void span_fill(skin *sk, lv_style_t *st, const cJSON *def, int depth) {
+static void span_fill(skin *sk, lv_style_t *st, const cJSON *def, int depth, int z) {
     const cJSON *ext = cJSON_GetObjectItemCaseSensitive(def, "extends"), *p;
     if (cJSON_IsString(ext) && depth < 8) {
         const cJSON *base = style_def(sk, ext->valuestring);
-        if (base) span_fill(sk, st, base, depth + 1);
+        if (base) span_fill(sk, st, base, depth + 1, z);
     }
     cJSON_ArrayForEach(p, def)
-        if (!cJSON_IsObject(p)) set_prop(sk, st, p->string, p, def);
+        if (!cJSON_IsObject(p)) set_prop(sk, st, p->string, p, def, z);
 }
 
-static void span_style(skin *sk, lv_style_t *st, const cJSON *spec) {
-    if (cJSON_IsObject(spec)) span_fill(sk, st, spec, 0);
+static void span_style(skin *sk, lv_style_t *st, const cJSON *spec, int z) {
+    if (cJSON_IsObject(spec)) span_fill(sk, st, spec, 0, z);
     if (!cJSON_IsString(spec)) return;
     for (const char *p = spec->valuestring; *p;) {
         char name[48];
@@ -363,7 +390,7 @@ static void span_style(skin *sk, lv_style_t *st, const cJSON *spec) {
             memcpy(name, p, n);
             name[n] = 0;
             const cJSON *def = style_def(sk, name);
-            if (def) span_fill(sk, st, def, 0);
+            if (def) span_fill(sk, st, def, 0, z);
             else mt_log("[skin] %s: no style \"%s\"", sk->id, name);
         }
         p += n;
@@ -372,12 +399,12 @@ static void span_style(skin *sk, lv_style_t *st, const cJSON *spec) {
 }
 
 /* a style by its name, or the one written in place of a name (inline) */
-static cstyle *style_get(skin *sk, const char *name, const cJSON *inline_def) {
+static cstyle *style_get(skin *sk, const char *name, const cJSON *inline_def, int z) {
     char key[48];
     if (inline_def) snprintf(key, sizeof(key), "@%p", (const void *) inline_def);
     else snprintf(key, sizeof(key), "%s", name);
     for (cstyle *cs = sk->styles; cs; cs = cs->next)
-        if (!strcmp(cs->name, key)) return cs;
+        if (cs->z == z && !strcmp(cs->name, key)) return cs;
     const cJSON *def = inline_def ? inline_def : style_def(sk, name);
     if (!def) {
         mt_log("[skin] %s: no style \"%s\"", sk->id, name);
@@ -386,6 +413,7 @@ static cstyle *style_get(skin *sk, const char *name, const cJSON *inline_def) {
     cstyle *cs = calloc(1, sizeof(*cs));
     if (!cs) return NULL;
     snprintf(cs->name, sizeof(cs->name), "%s", key);
+    cs->z = z;
     for (int s = 0; s < N_STATES; s++) lv_style_init(&cs->st[s]);
     style_fill(sk, cs, def, 0);
     cs->next = sk->styles;
@@ -402,9 +430,9 @@ static void style_put(lv_obj_t *obj, const cstyle *cs, lv_part_t part, int add) 
 }
 
 /* "panel big" (names) or an object (inline) */
-static void styles_put(skin *sk, lv_obj_t *obj, const cJSON *spec, lv_part_t part, int add) {
+static void styles_put(skin *sk, lv_obj_t *obj, const cJSON *spec, lv_part_t part, int add, int z) {
     if (cJSON_IsObject(spec)) {
-        style_put(obj, style_get(sk, NULL, spec), part, add);
+        style_put(obj, style_get(sk, NULL, spec, z), part, add);
         return;
     }
     if (!cJSON_IsString(spec)) return;
@@ -415,7 +443,7 @@ static void styles_put(skin *sk, lv_obj_t *obj, const cJSON *spec, lv_part_t par
         if (n && n < sizeof(name)) {
             memcpy(name, p, n);
             name[n] = 0;
-            style_put(obj, style_get(sk, name, NULL), part, add);
+            style_put(obj, style_get(sk, name, NULL, z), part, add);
         }
         p += n;
         while (*p == ' ') p++;
@@ -479,6 +507,11 @@ typedef struct node {
     char *lkey;             /* list: the key of its items ("rows", in an item of that list "rows.3.cells") */
     uint32_t if_main, if_ind; /* the "style_if"/"indicator_if" entries applied */
     char *url;              /* image: asked for */
+    double zoom;            /* the share of the size it goes along with */
+    int z;                  /* ... and what comes of it (thousandths) */
+    int32_t w, h;           /* room in it, -1 = not known before it is laid out */
+    int rows;               /* list with "row_h": how many rows there is room for, and how high each is */
+    int32_t row_h;
 } node;
 
 #define N_PICS 2
@@ -649,8 +682,8 @@ static int tmpl_refs(const char *t, const char *key) {
     return 0;
 }
 
-/* a condition: "key" (set and not "0"), "!key", "key=text", "key!=text", "key<N", "key>N" (numbers);
- * several joined by " & " */
+/* a condition: "key" (set and not "0"), "!key", "key=text", "key!=text", "key<N", "key>N" (numbers; "key>Npx": a
+ * measure of the skin, which goes along with the size); several joined by " & " */
 static int cond_one(const skin_view *v, const node *n, const char *s, size_t len, const char *refs) {
     char buf[200];
     if (len >= sizeof(buf)) return 0;
@@ -669,7 +702,9 @@ static int cond_one(const skin_view *v, const node *n, const char *s, size_t len
         char op = *cmp;
         *cmp = 0;
         if (refs) return !strcmp(p, refs);
-        int val = atoi(lookup(v, n, p)), than = atoi(cmp + 1);
+        char *unit;
+        int val = atoi(lookup(v, n, p)), than = (int) strtol(cmp + 1, &unit, 10);
+        if (n && !strcmp(unit, "px")) than = zoomed(than, n->z);
         int r = op == '<' ? val < than : val > than;
         return neg ? !r : r;
     }
@@ -763,12 +798,12 @@ static void cond_styles(skin_view *v, node *n, const char *map, lv_part_t part, 
     uint32_t diff = want ^ *applied, from = diff & (~diff + 1);
     i = 0;
     cJSON_ArrayForEach(e, o) {
-        if (i < 32 && (*applied & (1u << i)) >= from) styles_put(v->sk, n->obj, e, part, 0);
+        if (i < 32 && (*applied & (1u << i)) >= from) styles_put(v->sk, n->obj, e, part, 0, n->z);
         i++;
     }
     i = 0;
     cJSON_ArrayForEach(e, o) {
-        if (i < 32 && (want & (1u << i)) >= from) styles_put(v->sk, n->obj, e, part, 1);
+        if (i < 32 && (want & (1u << i)) >= from) styles_put(v->sk, n->obj, e, part, 1, n->z);
         i++;
     }
     *applied = want;
@@ -778,13 +813,13 @@ static void cond_styles(skin_view *v, node *n, const char *map, lv_part_t part, 
  * last one ends in dots. As wide as "w" with "fixed" or with several lines, else as wide as its text. */
 static void fit_apply(skin_view *v, node *n, const cJSON *fit) {
     const cJSON *e, *w = cJSON_GetObjectItemCaseSensitive(n->def, "w");
-    int32_t width = cJSON_IsNumber(w) ? w->valueint : lv_obj_get_width(n->obj);
+    int32_t width = cJSON_IsNumber(w) ? zoomed(w->valueint, n->z) : n->w >= 0 ? n->w : lv_obj_get_width(n->obj);
     int32_t ls = lv_obj_get_style_text_line_space(n->obj, 0), sp = lv_obj_get_style_text_letter_space(n->obj, 0);
     cJSON_ArrayForEach(e, fit) {
         const char *fs = str(e, "font");
         const cJSON *ln = cJSON_GetObjectItemCaseSensitive(e, "lines");
         int most = cJSON_IsNumber(ln) && ln->valueint > 0 ? ln->valueint : 1;
-        const lv_font_t *f = font_of(v->sk, fs ? fs : "");
+        const lv_font_t *f = font_of(v->sk, fs ? fs : "", n->z);
         int32_t lh = lv_font_get_line_height(f);
         lv_point_t sz;
         lv_text_get_size(&sz, lv_label_get_text(n->obj), f, sp, ls, width, LV_TEXT_FLAG_NONE);
@@ -885,13 +920,28 @@ static void node_apply(skin_view *v, node *n) {
 
 /* ---- building ---- */
 
-static int32_t size_of(const cJSON *e, int32_t none) {
-    if (cJSON_IsNumber(e)) return e->valueint;
-    if (!cJSON_IsString(e)) return none;
-    if (!strcmp(e->valuestring, "content")) return LV_SIZE_CONTENT;
-    size_t n = strlen(e->valuestring);
-    if (n > 1 && e->valuestring[n - 1] == '%') return lv_pct(atoi(e->valuestring));
-    return none;
+/* the parent a node is built into: its size, the share its children go along with, and the room in it (-1 = not known) */
+typedef struct {
+    double zoom;
+    int32_t w, h, row_h;
+} room;
+
+/* A measure of a layout: a number; "N%" of the room in the parent; "content"; "fill": the room there is from its place
+ * on, less what is to stay free after it ("right", "bottom"); "row": the height of a row of the list ("row_h").
+ * *px: in pixels, -1 = only LVGL knows. */
+static int32_t size_of(const skin_view *v, const cJSON *e, int32_t all, int32_t before, int32_t after, int32_t row_h, int z, int32_t *px) {
+    const char *s = cJSON_IsString(e) ? e->valuestring : "";
+    size_t n = strlen(s);
+    *px = -1;
+    if (cJSON_IsNumber(e)) return *px = zoomed(e->valueint, z);
+    if (n > 1 && s[n - 1] == '%') {
+        if (all >= 0) *px = all * atoi(s) / 100;
+        return lv_pct(atoi(s));
+    }
+    if (!strcmp(s, "fill") && all >= 0) return *px = LV_MAX(all - before - after, 0);
+    if (!strcmp(s, "row") && row_h > 0) return *px = row_h;
+    if (!strcmp(s, "fill") || !strcmp(s, "row")) mt_log("[skin] %s: \"%s\" in %s has no size to go by", v->sk->id, s, v->screen);
+    return LV_SIZE_CONTENT;
 }
 
 static const struct {
@@ -912,21 +962,38 @@ static lv_flex_align_t flex_align(const char *s) {
 }
 
 /* where and how large: x, y, w, h, align; as a child of a row or column: grow, float */
-static void place(lv_obj_t *o, const cJSON *d) {
+static void place(const skin_view *v, node *n, const cJSON *d, const room *in, int z) {
     const cJSON *w = cJSON_GetObjectItemCaseSensitive(d, "w"), *h = cJSON_GetObjectItemCaseSensitive(d, "h");
-    const cJSON *x = cJSON_GetObjectItemCaseSensitive(d, "x"), *y = cJSON_GetObjectItemCaseSensitive(d, "y");
-    if (w) lv_obj_set_width(o, size_of(w, LV_SIZE_CONTENT));
-    if (h) lv_obj_set_height(o, size_of(h, LV_SIZE_CONTENT));
+    const cJSON *jx = cJSON_GetObjectItemCaseSensitive(d, "x"), *jy = cJSON_GetObjectItemCaseSensitive(d, "y");
+    int32_t x = zoomed(num(jx), z), y = zoomed(num(jy), z), px;
+    lv_obj_t *o = n->obj;
+    if (w) {
+        lv_obj_set_width(o, size_of(v, w, in->w, x, zoomed(num(cJSON_GetObjectItemCaseSensitive(d, "right")), z), 0, z, &px));
+        n->w = px < 0 ? -1 : LV_MAX(px - lv_obj_get_style_space_left(o, LV_PART_MAIN) - lv_obj_get_style_space_right(o, LV_PART_MAIN), 0);
+    }
+    if (h) {
+        lv_obj_set_height(o, size_of(v, h, in->h, y, zoomed(num(cJSON_GetObjectItemCaseSensitive(d, "bottom")), z), in->row_h, z, &px));
+        n->h = px < 0 ? -1 : LV_MAX(px - lv_obj_get_style_space_top(o, LV_PART_MAIN) - lv_obj_get_style_space_bottom(o, LV_PART_MAIN), 0);
+    }
     const char *al = str(d, "align");
     if (al) {
         for (size_t i = 0; i < sizeof(ALIGNS) / sizeof(ALIGNS[0]); i++)
-            if (!strcmp(ALIGNS[i].name, al)) lv_obj_align(o, ALIGNS[i].a, num(x), num(y));
-    } else if (x || y) {
-        lv_obj_set_pos(o, num(x), num(y));
+            if (!strcmp(ALIGNS[i].name, al)) lv_obj_align(o, ALIGNS[i].a, x, y);
+    } else if (jx || jy) {
+        lv_obj_set_pos(o, x, y);
     }
     const cJSON *g = cJSON_GetObjectItemCaseSensitive(d, "grow");
     if (g) lv_obj_set_flex_grow(o, (uint8_t) num(g));
     if (num(cJSON_GetObjectItemCaseSensitive(d, "float"))) lv_obj_add_flag(o, LV_OBJ_FLAG_IGNORE_LAYOUT);
+}
+
+/* a list with "row_h" and a height: as many rows as fit, stretched to fill it. One more than fits when only a little
+ * of it is missing: then they are that much lower. */
+static void rows_fit(node *n, int gap) {
+    int32_t want = zoomed(num(cJSON_GetObjectItemCaseSensitive(n->def, "row_h")), n->z);
+    if (want < 1 || n->h < 1) return;
+    n->rows = (int) LV_MAX((n->h + gap + want / 5) / (want + gap), 1);
+    n->row_h = (n->h - (n->rows - 1) * gap) / n->rows;
 }
 
 /* the height of so many lines of text of the object, with its padding */
@@ -936,19 +1003,20 @@ static int32_t lines_h(const lv_obj_t *o, int lines) {
            lv_obj_get_style_pad_bottom(o, LV_PART_MAIN);
 }
 
-static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, int li, int ii, int depth);
+static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, int li, int ii, int depth, const room *in);
 
 static void list_fill(skin_view *v, node *ln, int depth) {
     list *l = ln->lkey ? list_find(v, ln->lkey) : NULL;
     const cJSON *ts = cJSON_GetObjectItemCaseSensitive(ln->def, "templates");
+    const room in = {ln->zoom, ln->w, ln->h, ln->row_h};
     for (int i = 0; l && i < l->n; i++) {
         const cJSON *t = cJSON_GetObjectItemCaseSensitive(ts, l->it[i].kind);
         if (!t) t = cJSON_GetObjectItemCaseSensitive(ts, "item");
-        if (t) build(v, t, ln->obj, ln, (int) (l - v->lists), i, depth + 1);
+        if (t) build(v, t, ln->obj, ln, (int) (l - v->lists), i, depth + 1, &in);
     }
 }
 
-static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, int li, int ii, int depth) {
+static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, int li, int ii, int depth, const room *in) {
     if (!cJSON_IsObject(d) || depth > 24) return NULL;
     /* another layout file in this place; x, y, align of this entry move it */
     const char *inc = str(d, "include");
@@ -958,8 +1026,8 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
             mt_log("[skin] %s: no layout \"%s\" to include", v->sk->id, inc);
             return NULL;
         }
-        node *n = build(v, sub, parent, owner, li, ii, depth + 1);
-        if (n) place(n->obj, d);
+        node *n = build(v, sub, parent, owner, li, ii, depth + 1, in);
+        if (n) place(v, n, d, in, Z1 + (int) lround((g_size - 100) * 10 * in->zoom));
         return n;
     }
     const char *type = str(d, "type");
@@ -969,6 +1037,10 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
     n->owner = owner;
     n->li = li;
     n->ii = ii;
+    const cJSON *zm = cJSON_GetObjectItemCaseSensitive(d, "zoom");
+    n->zoom = cJSON_IsNumber(zm) ? LV_CLAMP(0, zm->valuedouble, 1) : in->zoom;
+    n->z = Z1 + (int) lround((g_size - 100) * 10 * n->zoom);
+    n->w = n->h = -1;
     if (type && !strcmp(type, "label")) {
         n->type = T_LABEL;
         n->obj = lv_label_create(parent);
@@ -1020,9 +1092,9 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
     n->next = v->nodes;
     v->nodes = n;
 
-    styles_put(v->sk, n->obj, cJSON_GetObjectItemCaseSensitive(d, "style"), LV_PART_MAIN, 1);
-    styles_put(v->sk, n->obj, cJSON_GetObjectItemCaseSensitive(d, "indicator"), LV_PART_INDICATOR, 1);
-    place(n->obj, d);
+    styles_put(v->sk, n->obj, cJSON_GetObjectItemCaseSensitive(d, "style"), LV_PART_MAIN, 1, n->z);
+    styles_put(v->sk, n->obj, cJSON_GetObjectItemCaseSensitive(d, "indicator"), LV_PART_INDICATOR, 1, n->z);
+    place(v, n, d, in, n->z);
 
     const char *flow = str(d, "flow");
     if (flow) {
@@ -1035,9 +1107,10 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
     }
     const cJSON *gap = cJSON_GetObjectItemCaseSensitive(d, "gap");
     if (gap) {
-        lv_obj_set_style_pad_row(n->obj, num(gap), 0);
-        lv_obj_set_style_pad_column(n->obj, num(gap), 0);
+        lv_obj_set_style_pad_row(n->obj, zoomed(num(gap), n->z), 0);
+        lv_obj_set_style_pad_column(n->obj, zoomed(num(gap), n->z), 0);
     }
+    if (n->type == T_LIST) rows_fit(n, lv_obj_get_style_pad_row(n->obj, LV_PART_MAIN));
     if (n->type == T_LABEL) {
         /* long: "dots", "scroll", "clip" keep the label at "lines" lines (1), "wrap" lets it grow */
         const char *lg = str(d, "long");
@@ -1061,10 +1134,11 @@ static node *build(skin_view *v, const cJSON *d, lv_obj_t *parent, node *owner, 
             lv_obj_set_height(n->obj, lines_h(n->obj, lines ? num(lines) : 1));
         }
         cJSON_ArrayForEach(sp, cJSON_GetObjectItemCaseSensitive(d, "spans"))
-            span_style(v->sk, lv_span_get_style(lv_spangroup_add_span(n->obj)), cJSON_GetObjectItemCaseSensitive(sp, "style"));
+            span_style(v->sk, lv_span_get_style(lv_spangroup_add_span(n->obj)), cJSON_GetObjectItemCaseSensitive(sp, "style"), n->z);
     }
     const cJSON *c;
-    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "children")) build(v, c, n->obj, owner, li, ii, depth + 1);
+    const room mine = {n->zoom, n->w, n->h, 0};
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "children")) build(v, c, n->obj, owner, li, ii, depth + 1, &mine);
     if (n->type == T_LIST) list_fill(v, n, depth);
     if (n->type == T_IMAGE && pic_get(v, str(d, "picture"))) lv_image_set_src(n->obj, pic_get(v, str(d, "picture")));
     node_apply(v, n);
@@ -1115,7 +1189,8 @@ static void view_build(skin_view *v) {
     v->sk = skin_for(v->screen);
     v->def = v->sk ? layout_of(v->sk, v->screen) : NULL;
     if (!v->def) return;
-    node *n = build(v, v->def, v->parent, NULL, 0, 0, 0);
+    const room screen = {0, lv_display_get_horizontal_resolution(NULL), lv_display_get_vertical_resolution(NULL), 0};
+    node *n = build(v, v->def, v->parent, NULL, 0, 0, 0, &screen);
     if (!n) return;
     v->root = n->obj;
     if (v->index >= 0) lv_obj_move_to_index(v->root, v->index); /* behind and before what it was */
@@ -1315,9 +1390,21 @@ void skin_front(skin_view *v) {
     if (v && v->root) lv_obj_move_foreground(v->root);
 }
 
+/* a number, or "@<list>.count" (the rows there is room for) / "@<list>.width" (of the room in the list) */
 int skin_param(const skin_view *v, const char *name, int def) {
     const cJSON *e = v ? cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(v->def, "params"), name) : NULL;
-    return cJSON_IsNumber(e) ? e->valueint : def;
+    if (cJSON_IsNumber(e)) return e->valueint;
+    if (!cJSON_IsString(e) || e->valuestring[0] != '@') return def;
+    const char *what = strrchr(e->valuestring, '.');
+    for (const node *n = v->nodes; what && n; n = n->next) {
+        if (n->type != T_LIST || !n->lkey || strncmp(n->lkey, e->valuestring + 1, (size_t) (what - e->valuestring - 1)) ||
+            n->lkey[what - e->valuestring - 1])
+            continue;
+        int r = !strcmp(what, ".count") ? n->rows : !strcmp(what, ".width") ? (int) n->w : 0;
+        if (r > 0) return r;
+    }
+    mt_log("[skin] %s: param \"%s\" of %s: nothing known of %s", v->sk->id, name, v->screen, e->valuestring);
+    return def;
 }
 
 lv_obj_t *skin_root(skin_view *v) { return v ? v->root : NULL; }
@@ -1405,26 +1492,53 @@ int skin_shown(const skin_view *v) { return v && v->shown; }
 
 /* ---------------- The skins there are ---------------- */
 
-static void styles_free(skin *sk) {
-    for (cstyle *cs = sk->styles; cs;) {
-        cstyle *nx = cs->next;
-        for (int s = 0; s < N_STATES; s++) lv_style_reset(&cs->st[s]);
-        free(cs);
-        cs = nx;
-    }
-    sk->styles = NULL;
+/* the sizes a skin is in use at */
+typedef struct {
+    int z;
+    uint32_t skins; /* a bit each */
+} zuse;
+#define MAX_ZUSE 32
+
+static uint32_t users(const zuse *u, int n, int z) {
+    for (int i = 0; i < n; i++)
+        if (u[i].z == z) return u[i].skins;
+    return 0;
 }
 
-/* the styles and the fonts of the skins no view has any more (each font keeps the glyphs it has drawn) */
-static void fonts_sweep(void) {
-    uint32_t used = 0;
-    for (const skin_view *v = g_views; v; v = v->next)
-        if (v->root && v->sk) used |= 1u << (v->sk - g_skins);
-    for (int i = 0; i < g_nskins; i++)
-        if (!(used & (1u << i))) styles_free(&g_skins[i]);
+/* the styles of a skin go, but for those of a size it is in use at */
+static void styles_sweep(skin *sk, const zuse *u, int nu) {
+    uint32_t bit = 1u << (sk - g_skins);
+    for (cstyle **pp = &sk->styles; *pp;) {
+        cstyle *cs = *pp;
+        if (users(u, nu, cs->z) & bit) {
+            pp = &cs->next;
+            continue;
+        }
+        *pp = cs->next;
+        for (int s = 0; s < N_STATES; s++) lv_style_reset(&cs->st[s]);
+        free(cs);
+    }
+}
+
+/* the styles and the fonts no view has any more: of skins not in use, and of sizes (each font keeps the glyphs it has
+ * drawn) */
+static void sweep(void) {
+    zuse u[MAX_ZUSE];
+    int nu = 0;
+    for (const skin_view *v = g_views; v; v = v->next) {
+        uint32_t bit = v->root && v->sk ? 1u << (v->sk - g_skins) : 0;
+        for (const node *n = bit ? v->nodes : NULL; n; n = n->next) {
+            int i = 0;
+            while (i < nu && u[i].z != n->z) i++;
+            if (i == MAX_ZUSE) return; /* (more sizes than any set of skins has: all stays) */
+            if (i == nu) u[nu++] = (zuse) {n->z, 0};
+            u[i].skins |= bit;
+        }
+    }
+    for (int i = 0; i < g_nskins; i++) styles_sweep(&g_skins[i], u, nu);
     int k = 0;
     for (int i = 0; i < g_nfonts; i++) {
-        g_fonts[i].skins &= used;
+        g_fonts[i].skins &= users(u, nu, g_fonts[i].z);
         if (g_fonts[i].skins) g_fonts[k++] = g_fonts[i];
         else lv_tiny_ttf_destroy(g_fonts[i].font);
     }
@@ -1432,7 +1546,7 @@ static void fonts_sweep(void) {
 }
 
 static void skin_free(skin *sk) {
-    styles_free(sk);
+    styles_sweep(sk, NULL, 0);
     for (layout *l = sk->layouts; l;) {
         layout *nx = l->next;
         cJSON_Delete(l->doc);
@@ -1501,7 +1615,7 @@ const char *skin_name(int i) { return i >= 0 && i < g_nskins ? g_skins[i].name :
 static void rebuild_all(void) {
     for (skin_view *v = g_views; v; v = v->next)
         if (skin_for(v->screen) != v->sk || !v->root) view_build(v);
-    fonts_sweep();
+    sweep();
 }
 
 void skin_select(const char *group, const char *id) {
@@ -1514,9 +1628,18 @@ void skin_select(const char *group, const char *id) {
     rebuild_all();
 }
 
+void skin_size(int percent) {
+    percent = LV_CLAMP(50, percent, 200);
+    if (percent == g_size) return;
+    g_size = percent;
+    for (skin_view *v = g_views; v; v = v->next)
+        if (!v->root || cJSON_GetObjectItemCaseSensitive(v->def, "zoom")) view_build(v);
+    sweep();
+}
+
 void skin_reload(void) {
     for (skin_view *v = g_views; v; v = v->next) view_drop(v);
-    fonts_sweep();
+    sweep();
     for (int i = 0; i < g_nskins; i++) skin_free(&g_skins[i]);
     g_nskins = 0;
     skins_read();

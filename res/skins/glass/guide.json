@@ -1,11 +1,12 @@
 {
  "type": "box",
+ "w": "100%",
+ "h": "100%",
+ "zoom": 0.5,
  "style": "gd_root",
- "w": 1920,
- "h": 1080,
  "params": {
-  "rows": 7,
-  "prog_w": 1376
+  "rows": "@rows.count",
+  "prog_w": "@marks.width"
  },
  "show": {
   "ms": 220,
@@ -21,7 +22,8 @@
    "style": "gd_top",
    "x": 72,
    "y": 36,
-   "w": 1776,
+   "w": "fill",
+   "right": 72,
    "h": 196,
    "flow": "row",
    "cross": "center",
@@ -146,44 +148,55 @@
    "type": "box",
    "x": 72,
    "y": 250,
-   "w": 1776,
+   "w": "fill",
+   "right": 72,
    "h": 40,
    "children": [
     {
-     "type": "label",
-     "style": "gd_group",
-     "text": "{group}",
-     "w": 384,
-     "long": "dots",
-     "align": "left_mid",
-     "x": 14
-    },
-    {
-     "type": "list",
-     "items": "marks",
-     "x": 400,
+     "type": "box",
+     "zoom": 1,
+     "x": 0,
      "y": 0,
-     "w": 1376,
-     "h": 40,
-     "visible": "grid",
-     "templates": {
-      "mark": {
-       "type": "box",
-       "x": "{x}",
+     "w": "100%",
+     "h": "100%",
+     "children": [
+      {
+       "type": "label",
+       "style": "gd_group",
+       "text": "{group}",
+       "w": 384,
+       "long": "dots",
+       "align": "left_mid",
+       "x": 14
+      },
+      {
+       "type": "list",
+       "items": "marks",
+       "x": 400,
        "y": 0,
-       "w": 230,
-       "h": 40,
-       "children": [
-        {
-         "type": "label",
-         "style": "gd_mark",
-         "text": "{text}",
-         "align": "left_mid",
-         "x": 4
+       "w": "fill",
+       "h": "100%",
+       "visible": "grid",
+       "templates": {
+        "mark": {
+         "type": "box",
+         "x": "{x}",
+         "y": 0,
+         "w": "{w}",
+         "h": "100%",
+         "children": [
+          {
+           "type": "label",
+           "style": "gd_mark",
+           "text": "{text}",
+           "align": "left_mid",
+           "x": 4
+          }
+         ]
         }
-       ]
+       }
       }
-     }
+     ]
     }
    ]
   },
@@ -191,23 +204,20 @@
    "type": "box",
    "x": 72,
    "y": 300,
-   "w": 1776,
-   "h": 658,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 122,
+   "right": 72,
    "children": [
     {
      "type": "list",
      "items": "rows",
-     "x": 0,
-     "y": 0,
-     "w": 1776,
-     "flow": "column",
-     "gap": 10,
      "templates": {
       "row": {
        "type": "box",
        "style": "gd_row",
-       "w": 1776,
-       "h": 84,
+       "w": "100%",
+       "h": "row",
        "states": {
         "focused": "sel"
        },
@@ -218,8 +228,8 @@
         {
          "type": "image",
          "src": "{logo}",
+         "align": "left_mid",
          "x": 14,
-         "y": 20,
          "w": 66,
          "h": 44
         },
@@ -260,15 +270,15 @@
          "id": "prog",
          "x": 400,
          "y": 0,
-         "w": 1376,
-         "h": 84,
+         "w": "fill",
+         "h": "100%",
          "children": [
           {
            "type": "box",
            "x": 0,
            "y": 0,
-           "w": 1376,
-           "h": 84,
+           "w": "100%",
+           "h": "100%",
            "visible": "!grid",
            "style": "gd_nn",
            "children": [
@@ -276,8 +286,8 @@
              "type": "box",
              "x": 0,
              "y": 0,
-             "w": 1376,
-             "h": 42,
+             "w": "100%",
+             "h": "50%",
              "children": [
               {
                "type": "label",
@@ -317,7 +327,8 @@
                  "style": "gd_sp_plot"
                 }
                ],
-               "w": 976,
+               "w": "fill",
+               "right": 204,
                "align": "left_mid",
                "x": 196,
                "style_if": {
@@ -340,10 +351,9 @@
             },
             {
              "type": "box",
-             "x": 0,
-             "y": 42,
-             "w": 1376,
-             "h": 42,
+             "align": "bottom_left",
+             "w": "100%",
+             "h": "50%",
              "children": [
               {
                "type": "label",
@@ -383,7 +393,8 @@
                  "style": "gd_sp_plot"
                 }
                ],
-               "w": 1156,
+               "w": "fill",
+               "right": 24,
                "align": "left_mid",
                "x": 196,
                "style_if": {
@@ -399,8 +410,8 @@
            "type": "box",
            "x": 0,
            "y": 0,
-           "w": 1376,
-           "h": 84,
+           "w": "100%",
+           "h": "100%",
            "visible": "grid",
            "children": [
             {
@@ -409,7 +420,7 @@
              "x": 0,
              "y": 0,
              "w": "100%",
-             "h": 84,
+             "h": "100%",
              "templates": {
               "cell": {
                "type": "box",
@@ -417,7 +428,7 @@
                "x": "{x}",
                "y": 0,
                "w": "{w}",
-               "h": 84,
+               "h": "100%",
                "children": [
                 {
                  "type": "box",
@@ -465,7 +476,7 @@
                     }
                    ],
                    "w": "100%",
-                   "visible": "w>84",
+                   "visible": "w>84px",
                    "style_if": {
                     "active & sel & !dim": "gd_ink"
                    }
@@ -476,7 +487,7 @@
                    "text": "{time}",
                    "w": "100%",
                    "long": "clip",
-                   "visible": "w>84",
+                   "visible": "w>84px",
                    "style_if": {
                     "active & sel & !dim": "gd_ink"
                    }
@@ -493,7 +504,16 @@
         }
        ]
       }
-     }
+     },
+     "zoom": 1,
+     "x": 0,
+     "y": 0,
+     "w": "fill",
+     "h": "fill",
+     "row_h": 84,
+     "flow": "column",
+     "gap": 10,
+     "bottom": 10
     },
     {
      "type": "label",
@@ -506,34 +526,47 @@
   },
   {
    "type": "box",
-   "x": 432,
+   "x": 72,
    "y": 254,
-   "w": 1456,
-   "h": 698,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 122,
+   "right": 32,
    "children": [
     {
      "type": "box",
-     "x": "{now.x}",
+     "zoom": 1,
+     "x": 360,
      "y": 0,
-     "w": 80,
-     "h": 694,
-     "visible": "now.on",
+     "w": "fill",
+     "h": "fill",
+     "bottom": 10,
      "children": [
       {
        "type": "box",
-       "style": "gd_nowline",
-       "w": 3,
-       "h": 664,
-       "align": "top_mid",
-       "y": 30
-      },
-      {
-       "type": "box",
-       "style": "gd_nowdot",
-       "align": "top_mid",
-       "y": 24,
-       "w": 13,
-       "h": 13
+       "x": "{now.x}",
+       "y": 0,
+       "w": 80,
+       "h": "100%",
+       "visible": "now.on",
+       "children": [
+        {
+         "type": "box",
+         "style": "gd_nowline",
+         "w": 3,
+         "h": "fill",
+         "align": "top_mid",
+         "y": 30
+        },
+        {
+         "type": "box",
+         "style": "gd_nowdot",
+         "align": "top_mid",
+         "y": 24,
+         "w": 13,
+         "h": 13
+        }
+       ]
       }
      ]
     }
@@ -541,10 +574,12 @@
   },
   {
    "type": "box",
+   "align": "bottom_left",
    "x": 72,
-   "y": 1014,
-   "w": 1776,
+   "y": -26,
+   "w": "fill",
    "h": 40,
+   "right": 72,
    "flow": "row",
    "cross": "center",
    "gap": 34,
@@ -646,6 +681,7 @@
   {
    "type": "box",
    "style": "gd_pop",
+   "zoom": 1,
    "w": 820,
    "flow": "column",
    "scroll": true,

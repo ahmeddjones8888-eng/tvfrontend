@@ -1,10 +1,11 @@
 {
  "type": "box",
+ "w": "100%",
+ "h": "100%",
+ "zoom": 0.5,
  "style": "rc_root",
- "w": 1920,
- "h": 1080,
  "params": {
-  "rows": 8
+  "rows": "@rows.count"
  },
  "show": {
   "ms": 220,
@@ -19,7 +20,8 @@
    "type": "box",
    "x": 72,
    "y": 40,
-   "w": 1776,
+   "w": "fill",
+   "right": 72,
    "h": 70,
    "children": [
     {
@@ -60,157 +62,282 @@
    ]
   },
   {
-   "type": "list",
-   "items": "rows",
-   "templates": {
-    "row": {
+   "type": "box",
+   "x": 72,
+   "y": 136,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 138,
+   "right": 72,
+   "children": [
+    {
      "type": "box",
-     "style": "rc_row",
+     "zoom": 0,
+     "x": 0,
+     "y": 0,
      "w": 1060,
-     "h": 92,
-     "states": {
-      "focused": "sel"
-     },
+     "h": "100%",
+     "children": [
+      {
+       "type": "list",
+       "items": "rows",
+       "templates": {
+        "row": {
+         "type": "box",
+         "style": "rc_row",
+         "w": "100%",
+         "h": "row",
+         "states": {
+          "focused": "sel"
+         },
+         "children": [
+          {
+           "type": "box",
+           "x": 20,
+           "y": 0,
+           "w": 96,
+           "h": "100%",
+           "children": [
+            {
+             "type": "image",
+             "src": "{icon}",
+             "w": 96,
+             "h": 57,
+             "align": "center"
+            },
+            {
+             "type": "box",
+             "style": "rc_badge",
+             "w": 64,
+             "h": 48,
+             "align": "center",
+             "visible": "badge",
+             "style_if": {
+              "timers": "rc_badge_t",
+              "sel": "rc_badge_on"
+             },
+             "children": [
+              {
+               "type": "label",
+               "style": "rc_bnum",
+               "text": "{badge}",
+               "align": "center",
+               "style_if": {
+                "sel": "rc_ink"
+               }
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "box",
+           "x": 140,
+           "y": 0,
+           "w": "fill",
+           "right": 184,
+           "h": "100%",
+           "flow": "column",
+           "main": "center",
+           "gap": 2,
+           "children": [
+            {
+             "type": "label",
+             "style": "rc_title",
+             "text": "{title}",
+             "w": "100%",
+             "long": "dots",
+             "style_if": {
+              "watched": "rc_seen",
+              "sel": "rc_ink"
+             }
+            },
+            {
+             "type": "label",
+             "style": "rc_sub",
+             "text": "{sub}",
+             "w": "100%",
+             "long": "dots",
+             "style_if": {
+              "sel": "rc_inkdim"
+             }
+            }
+           ]
+          },
+          {
+           "type": "bar",
+           "style": "rc_bar",
+           "indicator": "rc_ind",
+           "value": "progress",
+           "w": 120,
+           "h": 6,
+           "align": "right_mid",
+           "x": -28,
+           "visible": "progress",
+           "style_if": {
+            "sel": "rc_bar_on"
+           },
+           "indicator_if": {
+            "sel": "rc_ind_on"
+           }
+          },
+          {
+           "type": "label",
+           "style": "rc_check",
+           "text": "",
+           "align": "right_mid",
+           "x": -34,
+           "visible": "watched & !live",
+           "style_if": {
+            "sel": "rc_ink"
+           }
+          },
+          {
+           "type": "box",
+           "style": "rc_live",
+           "align": "right_mid",
+           "x": -28,
+           "visible": "live",
+           "flow": "row",
+           "cross": "center",
+           "gap": 8,
+           "children": [
+            {
+             "type": "box",
+             "style": "rc_livedot",
+             "w": 10,
+             "h": 10
+            },
+            {
+             "type": "label",
+             "style": "rc_livet",
+             "text": "REC"
+            }
+           ]
+          }
+         ]
+        }
+       },
+       "zoom": 1,
+       "x": 0,
+       "y": 0,
+       "w": "fill",
+       "h": "fill",
+       "row_h": 92,
+       "flow": "column",
+       "gap": 10
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "zoom": 0,
+     "x": 1100,
+     "y": 0,
+     "w": "fill",
+     "h": "100%",
+     "visible": "detail",
      "children": [
       {
        "type": "box",
-       "x": 20,
-       "y": 0,
-       "w": 96,
-       "h": 92,
+       "style": "rc_detail",
+       "zoom": 0.5,
+       "w": "100%",
+       "h": "100%",
+       "flow": "column",
+       "gap": 12,
        "children": [
         {
          "type": "image",
          "src": "{icon}",
-         "w": 96,
-         "h": 57,
-         "align": "center"
+         "style": "rc_dicon",
+         "w": 220,
+         "h": 132
         },
         {
-         "type": "box",
-         "style": "rc_badge",
-         "w": 64,
-         "h": 48,
-         "align": "center",
-         "visible": "badge",
-         "style_if": {
-          "timers": "rc_badge_t",
-          "sel": "rc_badge_on"
-         },
-         "children": [
-          {
-           "type": "label",
-           "style": "rc_bnum",
-           "text": "{badge}",
-           "align": "center",
-           "style_if": {
-            "sel": "rc_ink"
-           }
-          }
-         ]
-        }
-       ]
-      },
-      {
-       "type": "box",
-       "x": 140,
-       "y": 0,
-       "w": 736,
-       "h": 92,
-       "flow": "column",
-       "main": "center",
-       "gap": 2,
-       "children": [
-        {
          "type": "label",
-         "style": "rc_title",
+         "style": "rc_dtitle",
          "text": "{title}",
          "w": "100%",
          "long": "dots",
-         "style_if": {
-          "watched": "rc_seen",
-          "sel": "rc_ink"
-         }
+         "max_lines": 3
         },
         {
          "type": "label",
-         "style": "rc_sub",
+         "style": "rc_dsub",
          "text": "{sub}",
          "w": "100%",
          "long": "dots",
-         "style_if": {
-          "sel": "rc_inkdim"
-         }
-        }
-       ]
-      },
-      {
-       "type": "bar",
-       "style": "rc_bar",
-       "indicator": "rc_ind",
-       "value": "progress",
-       "w": 120,
-       "h": 6,
-       "align": "right_mid",
-       "x": -28,
-       "visible": "progress",
-       "style_if": {
-        "sel": "rc_bar_on"
-       },
-       "indicator_if": {
-        "sel": "rc_ind_on"
-       }
-      },
-      {
-       "type": "label",
-       "style": "rc_check",
-       "text": "",
-       "align": "right_mid",
-       "x": -34,
-       "visible": "watched & !live",
-       "style_if": {
-        "sel": "rc_ink"
-       }
-      },
-      {
-       "type": "box",
-       "style": "rc_live",
-       "align": "right_mid",
-       "x": -28,
-       "visible": "live",
-       "flow": "row",
-       "cross": "center",
-       "gap": 8,
-       "children": [
-        {
-         "type": "box",
-         "style": "rc_livedot",
-         "w": 10,
-         "h": 10
+         "max_lines": 2,
+         "visible": "sub"
         },
         {
          "type": "label",
-         "style": "rc_livet",
-         "text": "REC"
+         "style": "rc_dmeta",
+         "text": "{meta}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 2,
+         "visible": "meta"
+        },
+        {
+         "type": "label",
+         "style": "rc_dmeta",
+         "text": "{meta2}",
+         "w": "100%",
+         "long": "dots",
+         "visible": "meta2"
+        },
+        {
+         "type": "label",
+         "style": "rc_dtech",
+         "text": "{tech}",
+         "w": "100%",
+         "long": "dots",
+         "visible": "tech"
+        },
+        {
+         "type": "bar",
+         "style": "rc_dbar",
+         "indicator": "rc_dind",
+         "value": "progress",
+         "w": "100%",
+         "h": 6,
+         "visible": "progress"
+        },
+        {
+         "type": "label",
+         "style": "rc_dstatus",
+         "text": "{status}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 2,
+         "visible": "status"
+        },
+        {
+         "type": "label",
+         "style": "rc_ddesc",
+         "text": "{desc}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 9,
+         "grow": 1,
+         "visible": "desc"
         }
        ]
       }
      ]
     }
-   },
-   "x": 72,
-   "y": 136,
-   "w": 1060,
-   "flow": "column",
-   "gap": 10
+   ]
   },
   {
    "type": "box",
    "x": 72,
    "y": 136,
-   "w": 1776,
-   "h": 800,
-   "visible": "empty",
+   "w": "fill",
+   "h": "fill",
+   "bottom": 144,
+   "right": 72,
    "children": [
     {
      "type": "label",
@@ -218,103 +345,24 @@
      "text": "{empty}",
      "align": "center"
     }
-   ]
+   ],
+   "visible": "empty"
   },
   {
    "type": "box",
-   "style": "rc_detail",
-   "x": 1172,
-   "y": 136,
-   "w": 676,
-   "h": 806,
-   "flow": "column",
-   "gap": 12,
-   "visible": "detail",
+   "align": "bottom_left",
+   "x": 86,
+   "y": -44,
+   "w": "fill",
+   "h": 40,
+   "right": 86,
    "children": [
     {
-     "type": "image",
-     "src": "{icon}",
-     "style": "rc_dicon",
-     "w": 220,
-     "h": 132
-    },
-    {
      "type": "label",
-     "style": "rc_dtitle",
-     "text": "{title}",
-     "w": 596,
-     "long": "dots",
-     "max_lines": 3
-    },
-    {
-     "type": "label",
-     "style": "rc_dsub",
-     "text": "{sub}",
-     "w": 596,
-     "long": "dots",
-     "max_lines": 2,
-     "visible": "sub"
-    },
-    {
-     "type": "label",
-     "style": "rc_dmeta",
-     "text": "{meta}",
-     "w": 596,
-     "long": "dots",
-     "max_lines": 2,
-     "visible": "meta"
-    },
-    {
-     "type": "label",
-     "style": "rc_dmeta",
-     "text": "{meta2}",
-     "w": 596,
-     "long": "dots",
-     "visible": "meta2"
-    },
-    {
-     "type": "label",
-     "style": "rc_dtech",
-     "text": "{tech}",
-     "w": 596,
-     "long": "dots",
-     "visible": "tech"
-    },
-    {
-     "type": "bar",
-     "style": "rc_dbar",
-     "indicator": "rc_dind",
-     "value": "progress",
-     "w": 596,
-     "h": 6,
-     "visible": "progress"
-    },
-    {
-     "type": "label",
-     "style": "rc_dstatus",
-     "text": "{status}",
-     "w": 596,
-     "long": "dots",
-     "max_lines": 2,
-     "visible": "status"
-    },
-    {
-     "type": "label",
-     "style": "rc_ddesc",
-     "text": "{desc}",
-     "w": 596,
-     "long": "dots",
-     "max_lines": 9,
-     "visible": "desc"
+     "style": "rc_foott",
+     "text": "{@Up/down select        Left/right page        OK play / open        Back up / close}"
     }
    ]
-  },
-  {
-   "type": "label",
-   "style": "rc_foott",
-   "text": "{@Up/down select        Left/right page        OK play / open        Back up / close}",
-   "x": 86,
-   "y": 996
   }
  ]
 }

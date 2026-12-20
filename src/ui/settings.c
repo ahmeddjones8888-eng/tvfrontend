@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "settings.h"
 
+#include "epg.h"
 #include "i18n.h"
 #include "keys.h"
 #include "log.h"
+#include "osd.h"
 #include "prefs.h"
 #include "skin.h"
 #include "ui.h"
@@ -30,14 +32,18 @@ typedef struct {
     int off_empty;     /* empty value means "off" (optional components) */
     int need_value;    /* empty value: back to the default */
     int native;        /* T_CHOICE labels are not translated (language names) */
+    int live;          /* takes effect while TVF runs: seen at once, before it is saved */
+    int look;          /* OK: choose it with the guide in view (LOOK_...) */
     char value[256], orig[256];
 } item;
+
+enum { LOOK_LIST = 1, LOOK_GRID };
 
 static settings_actions act;
 static item items[MAX_ITEMS];
 static int nitems, sel;
 static skin_view *vs;
-static int vis;
+static int vis, looking; /* looking: the guide is in view in place of the page, for the row selected */
 
 /* server search: servers found (-1 = not searched yet), the one in the
  * fields; apply_pending: found before the page opened */
@@ -66,6 +72,14 @@ static const char *lang_v[MAX_LANGS + 1], *lang_l[MAX_LANGS + 1];
 #define MAX_SKIN_OPTS 17
 static const char *skin_v[MAX_SKIN_OPTS], *skin_l[MAX_SKIN_OPTS], *gskin_v[MAX_SKIN_OPTS], *gskin_l[MAX_SKIN_OPTS];
 #define SKIN_KEY "ui.skin"
+/* how large the lists are (percent of what the skins are designed for), hours of the time grid */
+#define SIZE_KEY "ui.size"
+#define SPAN_KEY "ui.guide_span"
+static const char *const SZ_V[] = {"small", "normal", "large", "xlarge"};
+static const char *const SZ_L[] = {N_("Small"), N_("Normal"), N_("Large"), N_("Very large")};
+static const int SZ_PERCENT[] = {85, 100, 115, 130};
+static const char *const SP_V[] = {"2", "3", "4"};
+static const char *const SP_L[] = {N_("2 hours"), N_("3 hours"), N_("4 hours")};
 /* a choice for each group of screens (skin_group) */
 static const struct {
     const char *key, *label;
@@ -151,13 +165,18 @@ static void build_items(void) {
     if (it) it->native = 1;
     it = add_choice("ui.saver_dark", N_("Screen protection: panel off after"), SK_V, SK_L, 16);
     if (it) it->native = 1;
+    add(T_HEADER, NULL, N_("Appearance"));
+    it = add_choice(SIZE_KEY, N_("Size of the lists"), SZ_V, SZ_L, 4);
+    if (it) it->live = 1, it->look = LOOK_LIST;
+    it = add_choice(SPAN_KEY, N_("Time span of the guide"), SP_V, SP_L, 3);
+    if (it) it->live = 1, it->look = LOOK_GRID;
     if (ns > 1) {
         add(T_HEADER, NULL, N_("Skin"));
         it = add_choice(SKIN_KEY, N_("All screens"), skin_v, skin_l, ns);
-        if (it) it->native = 1;
+        if (it) it->native = it->live = 1;
         for (size_t i = 0; i < sizeof(SKIN_GROUPS) / sizeof(SKIN_GROUPS[0]); i++) {
             it = add_choice(SKIN_GROUPS[i].key, SKIN_GROUPS[i].label, gskin_v, gskin_l, ns + 1);
-            if (it) it->native = 1;
+            if (it) it->native = it->live = 1;
         }
     }
     add(T_HEADER, NULL, N_("TVheadend"));
@@ -307,7 +326,9 @@ static void render(void) {
     if (selectable(sel) && editing < 0) skin_item_show(vs, "rows", first ? 0 : sel);
     skin_str(vs, "foot",
              editing >= 0 ? _("Arrows choose a key  \xC2\xB7  OK type  \xC2\xB7  Digits direct  \xC2\xB7  Back cancel")
-                          : _("Up/down select  \xC2\xB7  OK or left/right change  \xC2\xB7  Back close"));
+             : selectable(sel) && items[sel].look
+                 ? _("Up/down select  \xC2\xB7  Left/right change  \xC2\xB7  OK choose in the guide  \xC2\xB7  Back close")
+                 : _("Up/down select  \xC2\xB7  OK or left/right change  \xC2\xB7  Back close"));
 }
 
 static void build_rows(void) {
@@ -501,8 +522,24 @@ static void cycle(item *t, int dir) {
     snprintf(t->value, sizeof(t->value), "%s", t->vals[k]);
 }
 
-/* the skins chosen (the settings stored, else "classic" and no choice of a group) take effect */
-void settings_skins_apply(void) {
+static void size_apply(const char *value) {
+    int k = 1;
+    for (int i = 0; i < 4; i++)
+        if (!strcmp(value, SZ_V[i])) k = i;
+    skin_size(SZ_PERCENT[k]);
+}
+
+static void span_apply(const char *value) {
+    int h = atoi(value);
+    epg_span(h >= 2 && h <= 4 ? h : 3);
+}
+
+/* what is stored of the looks takes effect: size, span of the guide, skins (else "classic" and no choice of a group) */
+void settings_looks_apply(void) {
+    const cJSON *l = prefs_get(SIZE_KEY);
+    size_apply(cJSON_IsString(l) ? l->valuestring : "");
+    l = prefs_get(SPAN_KEY);
+    span_apply(cJSON_IsString(l) ? l->valuestring : "");
     const cJSON *v = prefs_get(SKIN_KEY);
     skin_select(NULL, cJSON_IsString(v) ? v->valuestring : "classic");
     for (int g = 0; skin_group(g); g++) {
@@ -513,8 +550,11 @@ void settings_skins_apply(void) {
     }
 }
 
-/* the skins as they are chosen on the page: to be seen before they are saved */
-static void skins_preview(void) {
+/* the looks as they are chosen on the page: to be seen before they are saved */
+static void looks_preview(const item *t) {
+    if (!strcmp(t->key, SIZE_KEY)) size_apply(t->value);
+    if (!strcmp(t->key, SPAN_KEY)) span_apply(t->value);
+    if (strncmp(t->key, SKIN_KEY, sizeof(SKIN_KEY) - 1)) return;
     for (int i = 0; i < nitems; i++)
         if (items[i].key && !strcmp(items[i].key, SKIN_KEY)) skin_select(NULL, items[i].value);
     for (int i = 0; i < nitems; i++)
@@ -523,7 +563,7 @@ static void skins_preview(void) {
 }
 
 static void save(void) {
-    int n = 0, other = 0; /* changed; of them not a skin */
+    int n = 0, other = 0; /* changed; of them not seen at once */
     const char *fixed = "";
     for (int i = 0; i < nitems; i++)
         if (items[i].key && !strcmp(items[i].key, EGRESS_PROXY)) fixed = items[i].value;
@@ -542,7 +582,7 @@ static void save(void) {
         }
         if (!strcmp(t->value, t->orig)) continue;
         n++;
-        if (strncmp(t->key, SKIN_KEY, sizeof(SKIN_KEY) - 1)) other++;
+        if (!t->live) other++;
         switch (t->type) {
         case T_NUMBER: {
             int v = atoi(t->value);
@@ -556,16 +596,75 @@ static void save(void) {
         }
     }
     mt_log("[settings] saved, %d changed", n);
-    settings_close(); /* (a skin takes effect as TVF runs) */
+    settings_close(); /* (a skin or a size takes effect as TVF runs) */
     if (other && act.restart) act.restart();
+}
+
+/* ---- a choice with the guide in view ---- */
+
+static void look_hint(void) {
+    const item *t = &items[sel];
+    char v[64] = "", h[300];
+    for (int i = 0; i < t->nopts; i++)
+        if (!strcmp(t->value, t->vals[i])) snprintf(v, sizeof(v), "%s", _(t->labels[i]));
+    snprintf(h, sizeof(h), "%s: %s     %s", _(t->label), v, _("Left less  \xC2\xB7  Right more  \xC2\xB7  OK done"));
+    osd_message(h, 0, 0);
+}
+
+static void look_start(void) {
+    looking = 1;
+    skin_show(vs, 0);
+    act.guide(1, items[sel].look == LOOK_GRID);
+    look_hint();
+}
+
+static void look_end(void) {
+    if (!looking) return;
+    looking = 0;
+    osd_message(NULL, 0, 0);
+    act.guide(0, 0);
+}
+
+/* (without going round: from the largest to the smallest is not a step) */
+static void look_step(int dir) {
+    item *t = &items[sel];
+    int k = 0;
+    for (int i = 0; i < t->nopts; i++)
+        if (!strcmp(t->value, t->vals[i])) k = i;
+    if (k + dir < 0 || k + dir >= t->nopts) return;
+    cycle(t, dir);
+    looks_preview(t);
+    look_hint();
+}
+
+static void look_key(int key) {
+    switch (key) {
+    case KEY_LEFT: look_step(-1); break;
+    case KEY_RIGHT: look_step(1); break;
+    case KEY_UP:
+    case KEY_DOWN: epg_key(key); break;
+    case KEY_OK:
+    case KEY_BACK:
+    case KEY_EXIT:
+        look_end();
+        skin_show(vs, 1);
+        skin_front(vs);
+        render();
+        break;
+    default: break;
+    }
 }
 
 static void activate(int dir) {
     item *t = &items[sel];
     switch (t->type) {
     case T_CHOICE:
+        if (!dir && t->look && act.guide) {
+            look_start();
+            return;
+        }
         cycle(t, dir ? dir : 1);
-        if (!strncmp(t->key, SKIN_KEY, sizeof(SKIN_KEY) - 1)) skins_preview();
+        if (t->live) looks_preview(t);
         break;
     case T_TEXT:
     case T_NUMBER:
@@ -657,11 +756,12 @@ void settings_servers(const settings_server *s, int n) {
 
 void settings_close(void) {
     if (!settings_visible()) return;
+    look_end();
     editing = -1;
     vis = 0;
     skin_int(vs, "edit", 0);
     skin_show(vs, 0);
-    settings_skins_apply(); /* what was only looked at goes again */
+    settings_looks_apply(); /* what was only looked at goes again */
     mt_log("[settings] closed");
 }
 
@@ -669,6 +769,10 @@ int settings_visible(void) { return vis; }
 
 int settings_key(int key) {
     if (!settings_visible()) return 0;
+    if (looking) {
+        look_key(key);
+        return 1;
+    }
     if (editing >= 0) return osk_key(key);
     switch (key) {
     case KEY_UP: move(-1); break;
@@ -685,6 +789,10 @@ int settings_key(int key) {
 
 int settings_pointer(int ev, int x, int y) {
     if (!settings_visible()) return 0;
+    if (looking) {
+        if (ev == PTR_UP) look_key(KEY_OK);
+        return 1;
+    }
     if (editing >= 0) {
         int r = skin_item_at(vs, "keyrows", x, y);
         char key[32];
@@ -710,5 +818,6 @@ int settings_pointer(int ev, int x, int y) {
 
 void settings_wheel(int dir) {
     if (!settings_visible() || editing >= 0) return;
-    move(dir > 0 ? -1 : 1);
+    if (looking) look_step(dir > 0 ? 1 : -1);
+    else move(dir > 0 ? -1 : 1);
 }

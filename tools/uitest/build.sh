@@ -11,7 +11,7 @@ R=$(cd "$H/../.." && pwd)
 B=$H/build
 mkdir -p "$B/lvgl" "$H/shots"
 CF="-O1 -g -DLV_CONF_INCLUDE_SIMPLE -I$R/src/ui -I$R/third_party/lvgl -I$R/third_party/lvgl/src/libs/lodepng -I$R/third_party/cJSON -I$R/src/core -I$R/src/net -I$R/third_party/stb"
-if [ ! -f "$B/liblvgl.a" ]; then
+if [ ! -f "$B/liblvgl.a" ] || [ "$R/src/ui/lv_conf.h" -nt "$B/liblvgl.a" ]; then
   find "$R/third_party/lvgl/src" -name '*.c' | sort > "$B/lvgl.list"
   xargs -P 16 -I{} sh -c 'o=$0/lvgl/$(echo "$1" | md5sum | cut -c1-12).o; gcc $2 -w -c "$1" -o "$o"' "$B" {} "$CF" < "$B/lvgl.list"
   ar rcs "$B/liblvgl.a" "$B"/lvgl/*.o

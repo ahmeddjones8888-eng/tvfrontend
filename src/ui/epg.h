@@ -25,6 +25,10 @@ void epg_init(const epg_actions *a);
 void epg_open(int current_channel);
 void epg_close(void);
 int epg_visible(void);
+/* the hours the time grid shows (3 at first) */
+void epg_span(int hours);
+/* the view: 1 = the time grid, 0 = now and next */
+void epg_view(int grid);
 
 /* epgGrid from tvsrc; takes ownership of msg (cJSON_Delete here) */
 void epg_on_grid(cJSON *msg);

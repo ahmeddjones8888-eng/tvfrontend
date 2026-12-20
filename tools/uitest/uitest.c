@@ -13,6 +13,7 @@
  * "skip:<ms>" moves the clock ahead (the radio card moves
  * every minute), "svc:<file>" opens the service list with the data of mksvc.py
  * (keys then go to it). */
+#include "i18n.h"
 #include "choice.h"
 #include "epg.h"
 #include "info.h"
@@ -98,7 +99,7 @@ static void current(const char *key, char *out, size_t n) {
         {"tvh.host", "192.0.2.10"},    {"tvh.http_port", "9981"}, {"tvh.htsp_port", "9982"},
         {"tvh.user", "tvf"},           {"tvh.pass", "example-pass"},
         {"hbbtv.egress", "rules"},
-        {"ui.lang", "auto"},           {"ui.saver_dim", "1"},     {"ui.saver_dark", "5"}, {"ui.saver_black", "clock"},
+        {"ui.lang", "auto"}, {"ui.size", "normal"}, {"ui.guide_span", "3"}, {"ui.skin", "classic"},           {"ui.saver_dim", "1"},     {"ui.saver_dark", "5"}, {"ui.saver_black", "clock"},
         {"kore.name", "TVF"},
         {"kore.http_port", "8080"}, {"kore.tcp_port", "0"}};
     out[0] = 0;
@@ -175,6 +176,15 @@ static void svc_bouquets(const char *orbital) {
 static void svc_play(const char *id, const char *name) { printf("play service %s \"%s\"\n", id, name); }
 static void svc_add(const char *id, const char *name) { printf("make channel of %s \"%s\"\n", id, name); }
 
+static void guide(int on, int grid) {
+    if (!on) {
+        epg_close();
+        return;
+    }
+    epg_open(1);
+    epg_view(grid);
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) return 2;
     prefix = argv[3];
@@ -187,6 +197,7 @@ int main(int argc, char **argv) {
     lv_display_set_buffers(d, fb, NULL, W * H * 4, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(d, flush);
     lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_TRANSP, 0);
+    if (getenv("UITEST_LANG")) i18n_init(argv[1], getenv("UITEST_LANG")); /* "de": the texts of that language */
     ui_res_init(argv[1], NULL);
     radio_init();
     osd_init();
@@ -200,7 +211,7 @@ int main(int argc, char **argv) {
     svclist_init(&sla);
     choice_init();
     info_init();
-    settings_actions sta = {restart, current, find};
+    settings_actions sta = {restart, current, find, guide};
     settings_init(&sta);
     saver_init();
 
@@ -318,6 +329,10 @@ int main(int argc, char **argv) {
             } else {
                 skin_select(NULL, s + 5);
             }
+        } else if (!strncmp(s, "size:", 5)) { /* how large, in percent */
+            skin_size(atoi(s + 5));
+        } else if (!strncmp(s, "span:", 5)) { /* hours of the time grid */
+            epg_span(atoi(s + 5));
         } else if (!strcmp(s, "number")) {
             osd_number("21");
         } else if (!strcmp(s, "tshift")) {

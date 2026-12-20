@@ -1,10 +1,11 @@
 {
  "type": "box",
+ "w": "100%",
+ "h": "100%",
+ "zoom": 0.5,
  "style": "rc_root",
- "w": 1920,
- "h": 1080,
  "params": {
-  "rows": 9
+  "rows": "@rows.count"
  },
  "show": {
   "ms": 140,
@@ -20,14 +21,15 @@
    "style": "rc_head",
    "x": 0,
    "y": 0,
-   "w": 1920,
+   "w": "100%",
    "h": 98
   },
   {
    "type": "box",
    "x": 72,
    "y": 14,
-   "w": 1776,
+   "w": "fill",
+   "right": 72,
    "h": 70,
    "children": [
     {
@@ -69,157 +71,181 @@
    ]
   },
   {
-   "type": "list",
-   "items": "rows",
-   "templates": {
-    "row": {
+   "type": "box",
+   "x": 0,
+   "y": 98,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 102,
+   "children": [
+    {
      "type": "box",
-     "style": "rc_row",
+     "zoom": 0,
+     "x": 0,
+     "y": 0,
      "w": 1200,
-     "h": 96,
-     "states": {
-      "focused": "sel"
-     },
+     "h": "100%",
      "children": [
       {
-       "type": "box",
-       "x": 72,
-       "y": 0,
-       "w": 96,
-       "h": 96,
-       "children": [
-        {
-         "type": "image",
-         "src": "{icon}",
-         "w": 96,
-         "h": 57,
-         "align": "center"
-        },
-        {
+       "type": "list",
+       "items": "rows",
+       "templates": {
+        "row": {
          "type": "box",
-         "style": "rc_badge",
-         "w": 64,
-         "h": 48,
-         "align": "center",
-         "visible": "badge",
-         "style_if": {
-          "timers": "rc_badge_t",
-          "sel": "rc_badge_on"
+         "style": "rc_row",
+         "w": "100%",
+         "h": "row",
+         "states": {
+          "focused": "sel"
          },
          "children": [
           {
+           "type": "box",
+           "x": 72,
+           "y": 0,
+           "w": 96,
+           "h": "100%",
+           "children": [
+            {
+             "type": "image",
+             "src": "{icon}",
+             "w": 96,
+             "h": 57,
+             "align": "center"
+            },
+            {
+             "type": "box",
+             "style": "rc_badge",
+             "w": 64,
+             "h": 48,
+             "align": "center",
+             "visible": "badge",
+             "style_if": {
+              "timers": "rc_badge_t",
+              "sel": "rc_badge_on"
+             },
+             "children": [
+              {
+               "type": "label",
+               "style": "rc_bnum",
+               "text": "{badge}",
+               "align": "center",
+               "style_if": {
+                "sel": "rc_ink"
+               }
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "box",
+           "x": 192,
+           "y": 0,
+           "w": "fill",
+           "right": 236,
+           "h": "100%",
+           "flow": "column",
+           "main": "center",
+           "gap": 2,
+           "children": [
+            {
+             "type": "label",
+             "style": "rc_title",
+             "text": "{title}",
+             "w": "100%",
+             "long": "dots",
+             "style_if": {
+              "watched": "rc_seen",
+              "sel": "rc_ink"
+             }
+            },
+            {
+             "type": "label",
+             "style": "rc_sub",
+             "text": "{sub}",
+             "w": "100%",
+             "long": "dots",
+             "style_if": {
+              "sel": "rc_inkdim"
+             }
+            }
+           ]
+          },
+          {
+           "type": "bar",
+           "style": "rc_bar",
+           "indicator": "rc_ind",
+           "value": "progress",
+           "w": 120,
+           "h": 6,
+           "align": "right_mid",
+           "x": -80,
+           "visible": "progress",
+           "style_if": {
+            "sel": "rc_bar_on"
+           },
+           "indicator_if": {
+            "sel": "rc_ind_on"
+           }
+          },
+          {
            "type": "label",
-           "style": "rc_bnum",
-           "text": "{badge}",
-           "align": "center",
+           "style": "rc_check",
+           "text": "",
+           "align": "right_mid",
+           "x": -86,
+           "visible": "watched & !live",
            "style_if": {
             "sel": "rc_ink"
            }
+          },
+          {
+           "type": "box",
+           "style": "rc_live",
+           "align": "right_mid",
+           "x": -80,
+           "visible": "live",
+           "flow": "row",
+           "cross": "center",
+           "gap": 8,
+           "children": [
+            {
+             "type": "box",
+             "style": "rc_livedot",
+             "w": 10,
+             "h": 10
+            },
+            {
+             "type": "label",
+             "style": "rc_livet",
+             "text": "REC"
+            }
+           ]
           }
          ]
         }
-       ]
-      },
-      {
-       "type": "box",
-       "x": 192,
-       "y": 0,
-       "w": 772,
-       "h": 96,
-       "flow": "column",
-       "main": "center",
-       "gap": 2,
-       "children": [
-        {
-         "type": "label",
-         "style": "rc_title",
-         "text": "{title}",
-         "w": "100%",
-         "long": "dots",
-         "style_if": {
-          "watched": "rc_seen",
-          "sel": "rc_ink"
-         }
-        },
-        {
-         "type": "label",
-         "style": "rc_sub",
-         "text": "{sub}",
-         "w": "100%",
-         "long": "dots",
-         "style_if": {
-          "sel": "rc_inkdim"
-         }
-        }
-       ]
-      },
-      {
-       "type": "bar",
-       "style": "rc_bar",
-       "indicator": "rc_ind",
-       "value": "progress",
-       "w": 120,
-       "h": 6,
-       "align": "right_mid",
-       "x": -80,
-       "visible": "progress",
-       "style_if": {
-        "sel": "rc_bar_on"
        },
-       "indicator_if": {
-        "sel": "rc_ind_on"
-       }
-      },
-      {
-       "type": "label",
-       "style": "rc_check",
-       "text": "",
-       "align": "right_mid",
-       "x": -86,
-       "visible": "watched & !live",
-       "style_if": {
-        "sel": "rc_ink"
-       }
-      },
-      {
-       "type": "box",
-       "style": "rc_live",
-       "align": "right_mid",
-       "x": -80,
-       "visible": "live",
-       "flow": "row",
-       "cross": "center",
-       "gap": 8,
-       "children": [
-        {
-         "type": "box",
-         "style": "rc_livedot",
-         "w": 10,
-         "h": 10
-        },
-        {
-         "type": "label",
-         "style": "rc_livet",
-         "text": "REC"
-        }
-       ]
+       "zoom": 1,
+       "x": 0,
+       "y": 0,
+       "w": "fill",
+       "h": "fill",
+       "row_h": 96,
+       "flow": "column",
+       "gap": 2
       }
      ]
     }
-   },
-   "x": 0,
-   "y": 98,
-   "w": 1200,
-   "flow": "column",
-   "gap": 2
+   ]
   },
   {
    "type": "box",
    "x": 0,
    "y": 98,
-   "w": 1920,
-   "h": 880,
-   "visible": "empty",
+   "w": "fill",
+   "h": "fill",
+   "bottom": 102,
    "children": [
     {
      "type": "label",
@@ -227,104 +253,134 @@
      "text": "{empty}",
      "align": "center"
     }
-   ]
+   ],
+   "visible": "empty"
   },
   {
    "type": "box",
-   "style": "rc_detail",
-   "x": 1200,
+   "x": 0,
    "y": 98,
-   "w": 720,
-   "h": 982,
-   "flow": "column",
-   "gap": 12,
-   "visible": "detail",
+   "w": "fill",
+   "h": "fill",
+   "bottom": 0,
    "children": [
     {
-     "type": "image",
-     "src": "{icon}",
-     "style": "rc_dicon",
-     "w": 220,
-     "h": 132
-    },
-    {
-     "type": "label",
-     "style": "rc_dtitle",
-     "text": "{title}",
-     "w": 590,
-     "long": "dots",
-     "max_lines": 3
-    },
-    {
-     "type": "label",
-     "style": "rc_dsub",
-     "text": "{sub}",
-     "w": 590,
-     "long": "dots",
-     "max_lines": 2,
-     "visible": "sub"
-    },
-    {
-     "type": "label",
-     "style": "rc_dmeta",
-     "text": "{meta}",
-     "w": 590,
-     "long": "dots",
-     "max_lines": 2,
-     "visible": "meta"
-    },
-    {
-     "type": "label",
-     "style": "rc_dmeta",
-     "text": "{meta2}",
-     "w": 590,
-     "long": "dots",
-     "visible": "meta2"
-    },
-    {
-     "type": "label",
-     "style": "rc_dtech",
-     "text": "{tech}",
-     "w": 590,
-     "long": "dots",
-     "visible": "tech"
-    },
-    {
-     "type": "bar",
-     "style": "rc_dbar",
-     "indicator": "rc_dind",
-     "value": "progress",
-     "w": 590,
-     "h": 6,
-     "visible": "progress"
-    },
-    {
-     "type": "label",
-     "style": "rc_dstatus",
-     "text": "{status}",
-     "w": 590,
-     "long": "dots",
-     "max_lines": 2,
-     "visible": "status",
-     "case": "upper"
-    },
-    {
-     "type": "label",
-     "style": "rc_ddesc",
-     "text": "{desc}",
-     "w": 590,
-     "long": "dots",
-     "max_lines": 10,
-     "visible": "desc"
+     "type": "box",
+     "zoom": 0,
+     "x": 1200,
+     "y": 0,
+     "w": "fill",
+     "h": "100%",
+     "children": [
+      {
+       "type": "box",
+       "style": "rc_detail",
+       "zoom": 0.5,
+       "w": "100%",
+       "h": "100%",
+       "flow": "column",
+       "gap": 12,
+       "children": [
+        {
+         "type": "image",
+         "src": "{icon}",
+         "style": "rc_dicon",
+         "w": 220,
+         "h": 132
+        },
+        {
+         "type": "label",
+         "style": "rc_dtitle",
+         "text": "{title}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 3
+        },
+        {
+         "type": "label",
+         "style": "rc_dsub",
+         "text": "{sub}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 2,
+         "visible": "sub"
+        },
+        {
+         "type": "label",
+         "style": "rc_dmeta",
+         "text": "{meta}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 2,
+         "visible": "meta"
+        },
+        {
+         "type": "label",
+         "style": "rc_dmeta",
+         "text": "{meta2}",
+         "w": "100%",
+         "long": "dots",
+         "visible": "meta2"
+        },
+        {
+         "type": "label",
+         "style": "rc_dtech",
+         "text": "{tech}",
+         "w": "100%",
+         "long": "dots",
+         "visible": "tech"
+        },
+        {
+         "type": "bar",
+         "style": "rc_dbar",
+         "indicator": "rc_dind",
+         "value": "progress",
+         "w": "100%",
+         "h": 6,
+         "visible": "progress"
+        },
+        {
+         "type": "label",
+         "style": "rc_dstatus",
+         "text": "{status}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 2,
+         "visible": "status",
+         "case": "upper"
+        },
+        {
+         "type": "label",
+         "style": "rc_ddesc",
+         "text": "{desc}",
+         "w": "100%",
+         "long": "dots",
+         "max_lines": 10,
+         "grow": 1,
+         "visible": "desc"
+        }
+       ]
+      }
+     ]
     }
-   ]
+   ],
+   "visible": "detail"
   },
   {
-   "type": "label",
-   "style": "rc_foott",
-   "text": "{@Up/down select        Left/right page        OK play / open        Back up / close}",
+   "type": "box",
+   "align": "bottom_left",
    "x": 72,
-   "y": 1012
+   "y": -28,
+   "w": "fill",
+   "h": 40,
+   "right": 72,
+   "children": [
+    {
+     "type": "label",
+     "style": "rc_foott",
+     "text": "{@Up/down select        Left/right page        OK play / open        Back up / close}"
+    }
+   ]
   }
  ]
 }

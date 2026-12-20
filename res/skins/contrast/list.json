@@ -1,10 +1,11 @@
 {
  "type": "box",
+ "w": "100%",
+ "h": "100%",
+ "zoom": 0.5,
  "style": "sl_root",
- "w": 1920,
- "h": 1080,
  "params": {
-  "rows": 9
+  "rows": "@rows.count"
  },
  "show": {
   "ms": 140,
@@ -27,7 +28,8 @@
    "type": "box",
    "x": 72,
    "y": 120,
-   "w": 1776,
+   "w": "fill",
+   "right": 72,
    "h": 50,
    "children": [
     {
@@ -110,185 +112,197 @@
    ]
   },
   {
-   "type": "list",
-   "items": "rows",
-   "templates": {
-    "row": {
-     "type": "box",
-     "w": 1776,
-     "h": 82,
-     "children": [
-      {
-       "type": "label",
-       "style": "sl_group",
-       "text": "{in}",
-       "w": 300,
-       "long": "dots",
-       "lines": 2,
-       "x": 0,
-       "y": 10,
-       "visible": "first",
-       "case": "upper"
-      },
-      {
+   "type": "box",
+   "x": 72,
+   "y": 214,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 112,
+   "right": 72,
+   "children": [
+    {
+     "type": "list",
+     "items": "rows",
+     "templates": {
+      "row": {
        "type": "box",
-       "style": "sl_gline",
-       "x": 0,
-       "y": 0,
-       "w": 306,
-       "h": 2,
-       "visible": "first"
-      },
-      {
-       "type": "box",
-       "x": 330,
-       "y": 0,
-       "w": 1446,
-       "h": 82,
+       "w": "100%",
+       "h": "row",
        "children": [
         {
+         "type": "label",
+         "style": "sl_group",
+         "text": "{in}",
+         "w": 300,
+         "long": "dots",
+         "lines": 2,
+         "x": 0,
+         "y": 10,
+         "visible": "first",
+         "case": "upper"
+        },
+        {
          "type": "box",
-         "style": "sl_row",
-         "w": 1446,
-         "h": 82,
-         "states": {
-          "focused": "sel"
-         },
+         "style": "sl_gline",
+         "x": 0,
+         "y": 0,
+         "w": 306,
+         "h": 2,
+         "visible": "first"
+        },
+        {
+         "type": "box",
+         "x": 330,
+         "y": 0,
+         "w": "fill",
+         "h": "100%",
          "children": [
           {
            "type": "box",
-           "x": 24,
-           "y": 0,
-           "w": 783,
-           "h": 82,
-           "flow": "column",
-           "main": "center",
-           "gap": 2,
+           "style": "sl_row",
+           "w": "100%",
+           "h": "100%",
+           "states": {
+            "focused": "sel"
+           },
            "children": [
             {
              "type": "box",
-             "w": "100%",
-             "h": "content",
-             "flow": "row",
-             "cross": "center",
-             "gap": 14,
+             "x": 24,
+             "y": 0,
+             "w": "54%",
+             "h": "100%",
+             "flow": "column",
+             "main": "center",
+             "gap": 2,
              "children": [
               {
-               "type": "label",
-               "style": "sl_lcn",
-               "text": "{lcn}",
-               "visible": "lcn",
-               "style_if": {
-                "sel": "sl_ink"
-               }
+               "type": "box",
+               "w": "100%",
+               "h": "content",
+               "flow": "row",
+               "cross": "center",
+               "gap": 14,
+               "children": [
+                {
+                 "type": "label",
+                 "style": "sl_lcn",
+                 "text": "{lcn}",
+                 "visible": "lcn",
+                 "style_if": {
+                  "sel": "sl_ink"
+                 }
+                },
+                {
+                 "type": "label",
+                 "style": "sl_name",
+                 "text": "{name}",
+                 "long": "dots",
+                 "style_if": {
+                  "sel": "sl_ink"
+                 }
+                },
+                {
+                 "type": "box",
+                 "style": "sl_tagb",
+                 "visible": "channel",
+                 "style_if": {
+                  "sel": "sl_tagb_on"
+                 },
+                 "children": [
+                  {
+                   "type": "label",
+                   "style": "sl_tag",
+                   "text": "{@CHANNEL}",
+                   "style_if": {
+                    "sel": "sl_ink"
+                   }
+                  }
+                 ]
+                },
+                {
+                 "type": "box",
+                 "style": "sl_hb",
+                 "visible": "hbbtv",
+                 "style_if": {
+                  "sel": "sl_tagb_on"
+                 },
+                 "children": [
+                  {
+                   "type": "label",
+                   "style": "sl_hbt",
+                   "text": "HbbTV",
+                   "style_if": {
+                    "sel": "sl_ink"
+                   }
+                  }
+                 ]
+                }
+               ]
               },
               {
                "type": "label",
-               "style": "sl_name",
-               "text": "{name}",
+               "style": "sl_facts",
+               "text": "{kind}  ·  {mux}  ·  {network}",
+               "w": "100%",
                "long": "dots",
                "style_if": {
-                "sel": "sl_ink"
+                "sel": "sl_inkdim"
                }
-              },
-              {
-               "type": "box",
-               "style": "sl_tagb",
-               "visible": "channel",
-               "style_if": {
-                "sel": "sl_tagb_on"
-               },
-               "children": [
-                {
-                 "type": "label",
-                 "style": "sl_tag",
-                 "text": "{@CHANNEL}",
-                 "style_if": {
-                  "sel": "sl_ink"
-                 }
-                }
-               ]
-              },
-              {
-               "type": "box",
-               "style": "sl_hb",
-               "visible": "hbbtv",
-               "style_if": {
-                "sel": "sl_tagb_on"
-               },
-               "children": [
-                {
-                 "type": "label",
-                 "style": "sl_hbt",
-                 "text": "HbbTV",
-                 "style_if": {
-                  "sel": "sl_ink"
-                 }
-                }
-               ]
               }
              ]
             },
             {
-             "type": "label",
-             "style": "sl_facts",
-             "text": "{kind}  ·  {mux}  ·  {network}",
-             "w": "100%",
-             "long": "dots",
-             "style_if": {
-              "sel": "sl_inkdim"
-             }
-            }
-           ]
-          },
-          {
-           "type": "box",
-           "x": 823,
-           "y": 0,
-           "w": 599,
-           "h": 82,
-           "flow": "column",
-           "main": "center",
-           "cross": "end",
-           "gap": 2,
-           "children": [
-            {
-             "type": "label",
-             "style": "sl_langs",
-             "text": "{langs}",
-             "w": "100%",
-             "long": "dots",
-             "style_if": {
-              "sel": "sl_ink"
-             }
-            },
-            {
              "type": "box",
-             "w": "100%",
-             "h": "content",
-             "flow": "row",
-             "main": "end",
-             "cross": "center",
-             "gap": 10,
+             "align": "top_right",
+             "x": -24,
+             "y": 0,
+             "w": "41%",
+             "h": "100%",
+             "flow": "column",
+             "main": "center",
+             "cross": "end",
+             "gap": 2,
              "children": [
               {
                "type": "label",
-               "style": "sl_ca",
-               "text": "{ca}",
+               "style": "sl_langs",
+               "text": "{langs}",
+               "w": "100%",
                "long": "dots",
                "style_if": {
-                "enc": "sl_enc",
-                "sel": "sl_inkdim"
+                "sel": "sl_ink"
                }
               },
               {
                "type": "box",
-               "style": "sl_dot",
-               "w": 12,
-               "h": 12,
-               "style_if": {
-                "enc": "sl_dot_enc"
-               }
+               "w": "100%",
+               "h": "content",
+               "flow": "row",
+               "main": "end",
+               "cross": "center",
+               "gap": 10,
+               "children": [
+                {
+                 "type": "label",
+                 "style": "sl_ca",
+                 "text": "{ca}",
+                 "long": "dots",
+                 "style_if": {
+                  "enc": "sl_enc",
+                  "sel": "sl_inkdim"
+                 }
+                },
+                {
+                 "type": "box",
+                 "style": "sl_dot",
+                 "w": 12,
+                 "h": 12,
+                 "style_if": {
+                  "enc": "sl_dot_enc"
+                 }
+                }
+               ]
               }
              ]
             }
@@ -298,21 +312,25 @@
         }
        ]
       }
-     ]
+     },
+     "zoom": 1,
+     "x": 0,
+     "y": 0,
+     "w": "fill",
+     "h": "fill",
+     "row_h": 82,
+     "flow": "column",
+     "gap": 2
     }
-   },
-   "x": 72,
-   "y": 214,
-   "w": 1776,
-   "flow": "column",
-   "gap": 2
+   ]
   },
   {
    "type": "box",
    "x": 0,
    "y": 214,
-   "w": 1920,
-   "h": 766,
+   "w": "fill",
+   "h": "fill",
+   "bottom": 100,
    "children": [
     {
      "type": "label",
@@ -327,10 +345,12 @@
   },
   {
    "type": "box",
+   "align": "bottom_left",
    "x": 72,
-   "y": 1008,
-   "w": 1776,
+   "y": -32,
+   "w": "fill",
    "h": 40,
+   "right": 72,
    "flow": "row",
    "cross": "center",
    "gap": 34,
@@ -427,6 +447,7 @@
   {
    "type": "box",
    "style": "gd_pop",
+   "zoom": 1,
    "w": 940,
    "flow": "column",
    "scroll": true,

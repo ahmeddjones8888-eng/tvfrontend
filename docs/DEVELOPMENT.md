@@ -405,6 +405,7 @@ in a trusted network only.
     echo "CHANNEL 208" | socat - UDP:<tv>:5556              # tune a channel by its number (instead of digits)
     echo "SERVICE <uuid> SWR3" | socat - UDP:<tv>:5556      # play a service of tvh without a channel (as the service list does; name optional)
     echo "TRAFFIC 1" | socat - UDP:<tv>:5556                # test: a traffic announcement of the channel on (TRAFFIC 0: off) - its volume steps
+    echo "SIZE 130 2" | socat - UDP:<tv>:5556              # the lists at 130 %, the time grid with 2 hours; not stored
     echo "SKIN glass" | socat - UDP:<tv>:5556               # a skin for all screens (SKIN banner glass: for a group; SKIN reload: read the files again); not stored
     echo "FRAMES" | socat - UDP:<tv>:5556                   # log what drawing the UI took since the last FRAMES (count, sum, longest pass)
     echo "PTR UP 300 480" | socat - UDP:<tv>:5556          # pointer: MOVE/DOWN/UP x y

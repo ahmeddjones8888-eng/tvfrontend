@@ -31,7 +31,7 @@
     "gd_line10": {"bg": "#FFFFFF10"},
     "gd_line06": {"bg": "#FFFFFF08"},
     "gd_line04": {"bg": "#FFFFFF08"},
-    "gd_row": {"bg": "accent", "bg_opa": 0, "border": 8, "border_opa": 0, "border_color": "accent", "border_side": "left", "outline": 0, "focused": {"bg": "#12625A", "bg_opa": 255, "grad": "#12625A00", "grad_dir": "hor", "border_opa": 255, "outline": 0}},
+    "gd_row": {"bg": "accent", "bg_opa": 0, "pad_left": -8, "border": 8, "border_opa": 0, "border_color": "accent", "border_side": "left", "outline": 0, "focused": {"bg": "#12625A", "bg_opa": 255, "grad": "#12625A00", "grad_dir": "hor", "border_opa": 255, "outline": 0}},
     "gd_row_group": {},
     "gd_on": {"color": "#A5F3E8"},
     "gd_num": {"font": "24 light", "color": "dim", "text_align": "right"},

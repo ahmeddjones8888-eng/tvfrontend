@@ -55,7 +55,9 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Skins**: how the screens look and how they are laid out comes from files, not from code
   ([docs/SKINS.md](docs/SKINS.md)). Five are included - Classic, Modern, Glass, Contrast
   and Cinema - and the settings switch between them as TVF runs, for all screens or for a group
-  of them: the banner of one, the guide of another.
+  of them: the banner of one, the guide of another. With each of them the size of the lists
+  (large type for a small screen or a far sofa, or more rows) and the hours the guide shows
+  can be chosen, with the guide in view.
 - **Screen protection** for OLED panels: over a still picture (radio, pause, an open menu or
   teletext, no picture) the screen dims after 1 minute without a key - everything stays where
   it is, only darker - and after 5 minutes TVF switches the panel off; the sound goes on. Any

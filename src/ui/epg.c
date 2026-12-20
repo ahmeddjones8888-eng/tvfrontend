@@ -24,9 +24,8 @@
 #include <string.h>
 #include <time.h>
 
-#define WIN_DUR 10800
 #define SHIFT 7200
-#define MARKS (WIN_DUR / 1800)
+#define MARK 1800 /* a mark of the ruler each half hour */
 #define PLOT_MAX 400
 
 /* ---------------- Data ---------------- */
@@ -49,7 +48,7 @@ static int g_cur_ch;
 /* ---------------- State ---------------- */
 
 static int vis, sel, scroll, view_grid, keep_sel, popup, popup_idx;
-static long win_start;
+static long win_start, win_dur = 10800; /* the time the grid shows */
 static int exp_id, exp_row = -1; /* channel whose regions are shown (0 = none), its row */
 static char exp_grp[64];         /* ... in this group */
 static char last_group[64];
@@ -60,13 +59,13 @@ static uint32_t last_tick;
 /* The skin draws it (layout "guide", docs/SKINS.md). Its values:
  *   group (name of the group of the selection), grid (1 = time grid, 0 = now/next), loading,
  *   hint.view, hint.long, now.on, now.x (the now line, px into the programme area), popup
- *   list "marks" (the time ruler): text, x
+ *   list "marks" (the time ruler): text, x, w
  *   list "rows" (kind "row"): sel, group (a group starts here: its name), logo, num, name, on (the channel
  *     playing), region (1: a regional variant of the channel above), regions (text, "" none), regions.open,
  *     now.time, now.progress, now.has, now.none, now.dim, next.time, next.none, next.dim and for now.* /
  *     next.* the parts of the description: reg, rec (marks), title, sep1, sub, sep2, plot;
  *     ids "prog" (the programme part, for the pointer), "regions"
- *   list "cells" in each row (time grid): x, w, inner (px), time, active, dim and the parts of the
+ *   list "cells" in each row (time grid): x, w (px), time, active, dim and the parts of the
  *     description as above without a prefix
  *   list "groups" (the group selection): label, sel, cur
  *   sel.* (the selected row, for a detail panel): num, name, logo, has (a programme is known), time, progress
@@ -157,7 +156,7 @@ static void build_rows(void) {
         c = cJSON_GetArrayItem(chs, i);
         for (; c && i < end && want < 0; i++, c = c->next)
             if ((int) jnum(c, "id") == exp_id && jnum(c, "regions") > 0) want = i;
-        if (want >= 0 && act.regions) g_reg = act.regions(exp_id, (long) jnum(g_msg, "start"), WIN_DUR);
+        if (want >= 0 && act.regions) g_reg = act.regions(exp_id, (long) jnum(g_msg, "start"), win_dur);
         if (!g_reg) exp_id = 0;
     }
     int nreg = cJSON_GetArraySize(g_reg);
@@ -281,20 +280,17 @@ static void fill_grid(int i, const cJSON *ch, long now) {
     const cJSON *b;
     cJSON_ArrayForEach(b, jget(ch, "broadcasts")) {
         long s = (long) jnum(b, "start"), e = (long) jnum(b, "stop");
-        long bs = s > win_start ? s : win_start, be = e < win_start + WIN_DUR ? e : win_start + WIN_DUR;
-        int x = (int) ((bs - win_start) * g_prog_w / WIN_DUR);
-        int w = (int) ((be - win_start) * g_prog_w / WIN_DUR) - x;
+        long bs = s > win_start ? s : win_start, be = e < win_start + win_dur ? e : win_start + win_dur;
+        int x = (int) ((bs - win_start) * g_prog_w / win_dur);
+        int w = (int) ((be - win_start) * g_prog_w / win_dur) - x;
         if (w * 1000 < g_prog_w * 3 || cell_n[i] >= MAX_CELLS) continue; /* < 0.3 % */
         int c = skin_list_add(vg, key, "cell");
         if (c < 0) break;
         cell_id[i][cell_n[i]++] = jnum(b, "id"); /* programme for the pointer */
-        int inner = w - 16 - 2;
-        if (inner < 4) inner = 4;
         char hm[8];
         ui_fmt_hm(s, hm, sizeof(hm));
         skin_item_int(vg, key, c, "x", x);
         skin_item_int(vg, key, c, "w", w);
-        skin_item_int(vg, key, c, "inner", inner);
         skin_item_int(vg, key, c, "active", now >= s && now < e);
         skin_item_int(vg, key, c, "dim", dimmed(ch, b));
         skin_item_str(vg, key, c, "time", hm);
@@ -354,7 +350,7 @@ static void update_detail(void) {
     localtime_r(&tt, &tm);
     skin_fmt(vg, "date", _("%s %02d/%02d"), ui_weekday(tm.tm_wday), tm.tm_mday, tm.tm_mon + 1);
     const cJSON *ch = g_msg && sel < g_nch ? g_ch[sel] : NULL, *b, *at = NULL;
-    long t = view_grid && (now < win_start || now >= win_start + WIN_DUR) ? win_start : now;
+    long t = view_grid && (now < win_start || now >= win_start + win_dur) ? win_start : now;
     cJSON_ArrayForEach(b, jget(ch, "broadcasts"))
         if (t >= (long) jnum(b, "start") && t < (long) jnum(b, "stop")) at = b;
     const char *region = ch ? jstr(ch, "region") : "";
@@ -400,8 +396,8 @@ static void update_header(void) {
 
 static void update_now_line(void) {
     long now = (long) time(NULL);
-    int on = view_grid && now >= win_start && now <= win_start + WIN_DUR;
-    if (on) skin_int(vg, "now.x", (int) ((now - win_start) * g_prog_w / WIN_DUR));
+    int on = view_grid && now >= win_start && now <= win_start + win_dur;
+    if (on) skin_int(vg, "now.x", (int) ((now - win_start) * g_prog_w / win_dur));
     skin_int(vg, "now.on", on);
 }
 
@@ -415,12 +411,14 @@ static void render(void) {
     }
     skin_list_end(vg, "rows");
     skin_list_begin(vg, "marks");
-    for (int i = 0; view_grid && i < MARKS; i++) {
+    int marks = (int) (win_dur / MARK);
+    for (int i = 0; view_grid && i < marks; i++) {
         char hm[8];
-        ui_fmt_hm(win_start + i * 1800L, hm, sizeof(hm));
+        ui_fmt_hm(win_start + (long) i * MARK, hm, sizeof(hm));
         int m = skin_list_add(vg, "marks", "mark");
         skin_item_str(vg, "marks", m, "text", hm);
-        skin_item_int(vg, "marks", m, "x", i * g_prog_w / MARKS);
+        skin_item_int(vg, "marks", m, "x", i * g_prog_w / marks);
+        skin_item_int(vg, "marks", m, "w", (i + 1) * g_prog_w / marks - i * g_prog_w / marks);
     }
     skin_list_end(vg, "marks");
     update_now_line();
@@ -578,10 +576,25 @@ static void select_channel(void) {
 static void shift_time(long d) {
     win_start += d;
     keep_sel = 1;
-    if (act.request) act.request(win_start, WIN_DUR);
+    if (act.request) act.request(win_start, win_dur);
 }
 
 /* ---------------- Interface ---------------- */
+
+void epg_span(int hours) {
+    if (hours < 1 || hours > 6 || win_dur == hours * 3600L) return;
+    win_dur = hours * 3600L;
+    if (!vis) return;
+    keep_sel = 1;
+    render(); /* (with what there is, until the programmes of the new window come) */
+    if (act.request) act.request(win_start, win_dur);
+}
+
+void epg_view(int grid) {
+    if (view_grid == (grid != 0)) return;
+    view_grid = grid != 0;
+    if (vis) render();
+}
 
 static int record_selected(void);
 
@@ -604,7 +617,7 @@ void epg_open(int current_channel) {
             clamp_scroll();
         }
     }
-    if (act.request) act.request(win_start, WIN_DUR);
+    if (act.request) act.request(win_start, win_dur);
     skin_show(vg, 1);
     render();
 }
@@ -669,7 +682,7 @@ void epg_on_grid(cJSON *msg) {
 void epg_refresh(void) {
     if (!vis) return;
     keep_sel = 1;
-    if (act.request) act.request(win_start, WIN_DUR);
+    if (act.request) act.request(win_start, win_dur);
 }
 
 int epg_key(int key) {
