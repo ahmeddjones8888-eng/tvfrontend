@@ -15,12 +15,14 @@
 #define MAX_CHANNELS 64
 #define READ_LIMIT (4 * 1024 * 1024) /* PMT comes right at the start */
 #define TIME_LIMIT_S 5
+#define KNOWN_S (6 * 3600) /* TVF runs for days, and stations change their streams: then looked up again */
 #define SDT_WAIT_MS 2500 /* after the PMT: the SDT (original network id) comes every 2 s at most */
 
 typedef struct {
     unsigned long channel;
     int state; /* 0 = free, 1 = in progress, 2 = known, 3 = failed */
     int ids;   /* the lookup is for the DVB ids too */
+    int64_t at; /* known since */
     ts_pmt pmt;
 } entry;
 
@@ -130,6 +132,7 @@ static void *lookup_thread(void *arg) {
     if (e) {
         e->state = rc == 0 ? 2 : 3;
         if (rc == 0) e->pmt = r->pmt;
+        e->at = mt_now_ns();
     }
     pthread_mutex_unlock(&g_lock);
     if (rc != 0) {
@@ -152,7 +155,7 @@ void pmtinfo_lookup(unsigned long channel, int ids) {
     if (!channel || !g_host[0]) return;
     pthread_mutex_lock(&g_lock);
     entry *e = find(channel);
-    if (e && e->state != 3) {
+    if (e && e->state != 3 && !(e->state == 2 && mt_now_ns() - e->at > KNOWN_S * 1000000000LL)) {
         /* known: tell again (a new session of the same channel has a new stream list) */
         ts_pmt *known = e->state == 2 ? malloc(sizeof(*known)) : NULL;
         if (known) *known = e->pmt;

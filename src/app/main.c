@@ -802,7 +802,8 @@ static void ta_volume_update(void) {
     if (!g_ta_steps && !tav.net) return;
     uint32_t now = SDL_GetTicks();
     /* (during a recording the station of before says nothing any more) */
-    int on = !app.background && !recplay_active() && ((sidedata_traffic() & 1) || ta.to || g_ta_test);
+    int on = !app.background && !recplay_active() && !app.hbbtv_live_off &&
+             ((sidedata_traffic() & 1) || ta.to || g_ta_test);
     if (on) {
         tav.off_at = 0;
         if (tav.target != g_ta_steps) {

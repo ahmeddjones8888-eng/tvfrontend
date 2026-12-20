@@ -4,6 +4,10 @@
 ta_action ta_tick(ta_state *s, const ta_input *in) {
     if (s->to) {
         if (in->channel != s->to) {
+            /* the user does not want this one: not again to that station soon */
+            s->done_pi = s->pi;
+            s->done_at = in->now;
+            s->done_for = TA_AGAIN_MS;
             s->to = 0;
             return TA_LEFT;
         }

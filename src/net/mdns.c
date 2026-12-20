@@ -5,6 +5,8 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -32,6 +34,7 @@
 
 static char g_inst[64], g_host[64];
 static struct in_addr g_ip;
+static char g_if[IF_NAMESIZE]; /* the interface that had this address */
 static struct {
     char type[64]; /* "_xbmc-jsonrpc-h._tcp" */
     int port;
@@ -291,6 +294,37 @@ static void handle(const uint8_t *m, size_t len, const struct sockaddr_in *from)
     }
 }
 
+/* multicasts come and go over the interface of g_ip */
+static void join_group(void) {
+    struct ip_mreq mr;
+    inet_pton(AF_INET, "224.0.0.251", &mr.imr_multiaddr);
+    mr.imr_interface = g_ip;
+    if (setsockopt(g_fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mr, sizeof(mr)) != 0 && errno != EADDRINUSE)
+        mt_log("[mdns] multicast group: %s", strerror(errno));
+    setsockopt(g_fd, IPPROTO_IP, IP_MULTICAST_IF, &g_ip, sizeof(g_ip));
+}
+
+/* The router may hand out another address while TVF runs: it is announced from then on. 0 = there is none now */
+static int own_address(void) {
+    struct ifaddrs *ifs = NULL;
+    struct in_addr now = {0};
+    if (getifaddrs(&ifs) != 0) return 1; /* (not known: as before) */
+    for (struct ifaddrs *i = ifs; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+        struct in_addr a = ((struct sockaddr_in *) i->ifa_addr)->sin_addr;
+        if (!g_if[0] && a.s_addr == g_ip.s_addr) snprintf(g_if, sizeof(g_if), "%s", i->ifa_name);
+        if (!strcmp(i->ifa_name, g_if) && (!now.s_addr || a.s_addr == g_ip.s_addr)) now = a;
+    }
+    freeifaddrs(ifs);
+    if (!now.s_addr) return !g_if[0];
+    if (now.s_addr != g_ip.s_addr) {
+        g_ip = now;
+        mt_log("[mdns] the address of %s is %s now", g_if, inet_ntoa(now));
+        join_group();
+    }
+    return 1;
+}
+
 static int64_t now_ms(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -307,7 +341,7 @@ static void *mdns_main(void *arg) {
     for (;;) {
         int64_t now = now_ms();
         if (now >= due) {
-            announce();
+            if (own_address()) announce();
             if (announced < ANNOUNCE_N) announced++;
             due = now + (announced < ANNOUNCE_N ? 1000 : ANNOUNCE_MS);
         }
@@ -359,12 +393,7 @@ int mdns_start(const char *instance, const char *ip, const mdns_service *s, int 
         g_fd = -1;
         return -1;
     }
-    struct ip_mreq mr;
-    inet_pton(AF_INET, "224.0.0.251", &mr.imr_multiaddr);
-    mr.imr_interface = g_ip;
-    if (setsockopt(g_fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mr, sizeof(mr)) != 0)
-        mt_log("[mdns] multicast group: %s", strerror(errno));
-    setsockopt(g_fd, IPPROTO_IP, IP_MULTICAST_IF, &g_ip, sizeof(g_ip));
+    join_group();
     unsigned char ttl = 255, loop = 0;
     setsockopt(g_fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
     setsockopt(g_fd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof(loop));

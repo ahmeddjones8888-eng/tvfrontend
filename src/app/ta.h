@@ -10,7 +10,8 @@
 #include <stdint.h>
 
 #define TA_WAIT_MS 10000   /* the other station has to show its TA within so long */
-#define TA_AGAIN_MS 300000 /* after going back without a TA seen there: not again to the same one for so long */
+#define TA_AGAIN_MS 300000 /* after going back without a TA seen there, or when the user left it by hand: not again
+                            * to the same one for so long */
 
 typedef struct {
     uint32_t now;      /* ms, may wrap */

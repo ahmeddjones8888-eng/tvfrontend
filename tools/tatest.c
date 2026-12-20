@@ -57,6 +57,12 @@ int main(void) {
     in.channel = 30, check("another channel tuned", TA_LEFT);
     check("forgotten", TA_NONE);
 
+    on_other(1000);
+    in.ta = 1, check("on", TA_NONE);
+    in.channel = 10, in.ta = 0, check("back by hand", TA_LEFT);
+    in.other_pi = 0xD313, in.other_channel = 20, in.now += 60000, check("the flag still on", TA_NONE);
+    in.other_pi = 0xD314, in.other_channel = 21, check("another station's", TA_GO);
+
     on_other(1000); /* a recording before the TA was seen */
     in.recording = 1;
     for (int i = 0; i < 100; i++) in.now += 1000, check("recording goes on", TA_NONE);
