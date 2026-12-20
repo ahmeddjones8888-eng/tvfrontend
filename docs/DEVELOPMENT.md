@@ -329,7 +329,8 @@ directly: HTTP on port 8080
 those) and TCP on port 9090 (JSON-RPC plus the notifications `Player.OnPlay`,
 `OnPause`, `OnResume`, `OnStop`). TVF announces itself via mDNS like a Kodi
 (`_xbmc-jsonrpc-h._tcp`, `_xbmc-jsonrpc._tcp`, `src/net/mdns.c`), so Kore's search
-finds it under its name; manually: the TV's IP address, HTTP port 8080, TCP port
+finds it under its name. It does so once a minute, as Kore on iOS stops searching after the
+first answers and then lists only what the phone had already heard of; manually: the TV's IP address, HTTP port 8080, TCP port
 9090. Name, ports, user and password are on the settings page ("Kodi remote (Kore)",
 empty port = off).
 

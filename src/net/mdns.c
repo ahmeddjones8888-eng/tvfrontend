@@ -27,6 +27,8 @@
 #define T_SRV 33
 #define T_ANY 255
 #define CACHE_FLUSH 0x8000
+#define ANNOUNCE_N 3         /* at the start, one second apart */
+#define ANNOUNCE_MS 60000    /* from then on */
 
 static char g_inst[64], g_host[64];
 static struct in_addr g_ip;
@@ -289,21 +291,28 @@ static void handle(const uint8_t *m, size_t len, const struct sockaddr_in *from)
     }
 }
 
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Announces again and again, not only at the start: Kore on iOS ends its search with the first batch
+ * of answers, which are the hosts the phone has in its cache. One that is not there yet comes too late
+ * and is missing from the list. Phones put every announcement they hear into the cache. */
 static void *mdns_main(void *arg) {
     (void) arg;
-    struct timespec t0;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
     int announced = 0;
+    int64_t due = now_ms();
     for (;;) {
-        struct timespec now;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        long ms = (now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000;
-        if (announced < 3 && ms >= announced * 1000L) {
+        int64_t now = now_ms();
+        if (now >= due) {
             announce();
-            announced++;
+            if (announced < ANNOUNCE_N) announced++;
+            due = now + (announced < ANNOUNCE_N ? 1000 : ANNOUNCE_MS);
         }
         struct pollfd pf = {g_fd, POLLIN, 0};
-        int r = poll(&pf, 1, announced < 3 ? 250 : -1);
+        int r = poll(&pf, 1, (int) (due - now));
         if (r < 0 && errno != EINTR) break;
         if (r <= 0) continue;
         uint8_t buf[1500];

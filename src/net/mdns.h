@@ -2,9 +2,9 @@
 /*
  * Minimal mDNS responder (RFC 6762/6763) for DNS-SD services - so that
  * Kore finds TVF like a Kodi (_xbmc-jsonrpc-h._tcp, _xbmc-jsonrpc._tcp). Own
- * thread: announces three times at startup and answers queries for the
- * service types (PTR), the instance (SRV/TXT) and the host name (A), also
- * simple unicast queries (source port not 5353).
+ * thread: announces three times at startup, then once a minute, and answers
+ * queries for the service types (PTR), the instance (SRV/TXT) and the host
+ * name (A), also simple unicast queries (source port not 5353).
  */
 #pragma once
 
