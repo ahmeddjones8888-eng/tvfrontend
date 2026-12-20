@@ -1,0 +1,6 @@
+{
+  "type": "box", "style": "panel", "w": 300, "h": 150, "align": "top_right", "x": -60, "y": 60,
+  "children": [
+    {"type": "label", "style": "number_big", "text": "{digits}", "align": "center"}
+  ]
+}

@@ -7,6 +7,7 @@
 
 #include "http.h"
 #include "imgtrim.h"
+#include "skin.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include "log.h"
 
@@ -399,4 +400,5 @@ void ui_res_init(const char *res_dir, void (*wake)(void)) {
     snprintf(path, sizeof(path), "%s/fonts/Lato-Bold.ttf", res_dir);
     g_ttf[1] = read_file(path, &g_ttf_len[1]);
     mt_log("[ui] fonts %s/%s", g_ttf[0] ? "ok" : "MISSING", g_ttf[1] ? "ok" : "MISSING");
+    skin_init(res_dir);
 }

@@ -1,11 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * All services - layout as the channel list (epg.c): 10 rows per page, a
+ * All services - as the channel list (epg.c): a page of rows, a
  * group label above the first row of a group, Up/Down selects, Left/Right
  * pages, CH+/- jumps to the next/previous group, OK plays.
  * Blue chooses the orbital position (or network), Yellow the grouping, Red
  * the kind, Green opens the options (make a channel, encryption, language).
  * The view (position, grouping, filters) is kept in the prefs ("svc.view").
+ *
+ * The skin draws the list (layout "list", param "rows": rows of a page).
+ * Values: source, grouping, filter ("" = none), view (both of them), kind,
+ * enc, lang, count; note (until the next key), msg (what stands there instead
+ * of the rows), loading; popup, pop.title; list "rows" of the kind "row":
+ * sel, group (the label above the first row of a group, else ""), in (the
+ * group it is in), first (of its group or of the page), lcn, name, provider,
+ * kind, hbbtv, mux, network, facts (these in one line), langs, ca, enc
+ * (encrypted), channel (it has one); list "groups" (the popup) of the kind
+ * "group": label, n, sel, cur.
  */
 #include "svclist.h"
 #include "choice.h"
@@ -15,6 +25,7 @@
 #include "log.h"
 #include "prefs.h"
 #include "radio.h"
+#include "skin.h"
 #include "ui.h"
 
 #include <ctype.h>
@@ -23,17 +34,7 @@
 #include <string.h>
 #include <strings.h>
 
-#define SCR_W 1920
-#define ROWS 10
-#define HDR_H 50
-#define FOOT_H 50
-#define ROW_H 96
-#define ROW_PITCH 97
-#define NAME_W 900
-#define RIGHT_X 1000
-#define RIGHT_W (SCR_W - RIGHT_X - 24)
-
-#define OPA(f) ((lv_opa_t) ((f) * 255 + 0.5))
+#define MAX_ROWS 16
 
 enum { G_PROVIDER, G_BOUQUET, G_AZ, G_MUX, G_PTY, G_N };
 enum { K_ALL, K_TV, K_RADIO, K_HBBTV, K_N };
@@ -90,15 +91,8 @@ enum { POP_SOURCES, POP_GROUPS };
 static int vis, sel, scroll, popup, popup_mode, popup_idx;
 static char want_id[40]; /* to select when the rows are there */
 
-/* ---------------- Objects ---------------- */
-
-typedef struct {
-    lv_obj_t *obj, *glabel, *name, *line2, *langs, *ca, *tag;
-} row_ui;
-
-static lv_obj_t *root, *hdr_left, *hdr_right, *body, *body_msg;
-static lv_obj_t *pop, *pop_title, *pop_list;
-static row_ui rows[ROWS];
+static skin_view *vl;
+static int page = 10; /* rows of the skin */
 
 /* ---------------- JSON ---------------- */
 
@@ -441,181 +435,29 @@ static int find_row(const char *id) {
 }
 
 static void clamp_scroll(void) {
-    int smax = g_nrows - ROWS > 0 ? g_nrows - ROWS : 0;
+    int smax = g_nrows - page > 0 ? g_nrows - page : 0;
     if (scroll > smax) scroll = smax;
     if (scroll < 0) scroll = 0;
     if (sel >= g_nrows) sel = g_nrows ? g_nrows - 1 : 0;
     if (sel < scroll) scroll = sel;
-    if (sel >= scroll + ROWS) scroll = sel - ROWS + 1;
-}
-
-/* ---------------- Objects ---------------- */
-
-static lv_obj_t *line_box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, lv_opa_t opa) {
-    lv_obj_t *o = ui_box(parent, color, opa, 0);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    return o;
-}
-
-static int line_h(int px) { return lv_font_get_line_height(ui_font(px, 0)); }
-
-static void build_row(row_ui *u, int i) {
-    u->obj = ui_box(body, UI_BLUE, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(u->obj, 0, i * ROW_PITCH);
-    lv_obj_set_size(u->obj, SCR_W, ROW_H);
-    lv_obj_set_style_outline_color(u->obj, lv_color_hex(UI_BLUE), 0);
-    lv_obj_set_style_outline_pad(u->obj, -2, 0);
-    line_box(body, 0, i * ROW_PITCH + ROW_H, SCR_W, 1, 0xFFFFFF, OPA(0.04));
-
-    u->glabel = ui_label(u->obj, 15, 1, UI_BLUE);
-    lv_obj_set_style_text_letter_space(u->glabel, 1, 0);
-    lv_obj_set_pos(u->glabel, 24, 4);
-
-    u->name = ui_label(u->obj, 28, 0, UI_TEXT);
-    lv_obj_set_width(u->name, NAME_W);
-    ui_label_dots(u->name);
-    lv_obj_set_pos(u->name, 24, 22 + (36 - line_h(28)) / 2);
-
-    u->line2 = ui_label(u->obj, 22, 0, UI_DIM);
-    lv_obj_set_width(u->line2, NAME_W);
-    ui_label_dots(u->line2);
-    lv_obj_set_pos(u->line2, 24, 60 + (30 - line_h(22)) / 2);
-
-    u->tag = ui_label(u->obj, 18, 1, UI_BLUE);
-    lv_obj_set_pos(u->tag, NAME_W + 36, 22 + (36 - line_h(18)) / 2);
-
-    u->langs = ui_label(u->obj, 24, 0, UI_TEXT);
-    lv_obj_set_width(u->langs, RIGHT_W);
-    ui_label_dots(u->langs);
-    lv_obj_set_style_text_align(u->langs, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_pos(u->langs, RIGHT_X, 22 + (36 - line_h(24)) / 2);
-
-    u->ca = ui_label(u->obj, 22, 0, UI_DIM);
-    lv_obj_set_width(u->ca, RIGHT_W);
-    ui_label_dots(u->ca);
-    lv_obj_set_style_text_align(u->ca, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_pos(u->ca, RIGHT_X, 60 + (30 - line_h(22)) / 2);
-}
-
-static lv_obj_t *hint(lv_obj_t *parent, const char *text, uint32_t color) {
-    lv_obj_t *l = ui_label(parent, 16, 0, color);
-    lv_label_set_text(l, text);
-    return l;
-}
-
-static void hint_sym(lv_obj_t *parent, const char *sym, const char *text) {
-    lv_obj_t *box = ui_box(parent, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(box, 6, 0);
-    lv_obj_t *s = lv_label_create(box);
-    lv_obj_set_style_text_font(s, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(s, lv_color_hex(UI_TEXT), 0);
-    lv_label_set_text(s, sym);
-    hint(box, text, UI_TEXT);
-}
-
-void svclist_init(const svclist_actions *a) {
-    act = *a;
-    view_load();
-    lv_obj_t *scr = lv_screen_active();
-    root = ui_box(scr, 0x000000, OPA(0.95), 0);
-    lv_obj_set_size(root, SCR_W, 1080);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-
-    line_box(root, 0, HDR_H - 1, SCR_W, 1, 0xFFFFFF, OPA(0.15));
-    hdr_left = ui_label(root, 22, 1, UI_BLUE);
-    lv_obj_set_width(hdr_left, 1100);
-    ui_label_dots(hdr_left);
-    lv_obj_set_pos(hdr_left, 24, (HDR_H - line_h(22)) / 2);
-    hdr_right = ui_label(root, 22, 0, UI_DIM);
-    lv_obj_set_width(hdr_right, 760);
-    ui_label_dots(hdr_right);
-    lv_obj_set_style_text_align(hdr_right, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_pos(hdr_right, SCR_W - 24 - 760, (HDR_H - line_h(22)) / 2);
-
-    body = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(body, 0, HDR_H);
-    lv_obj_set_size(body, SCR_W, 1080 - HDR_H - FOOT_H);
-    for (int i = 0; i < ROWS; i++) build_row(&rows[i], i);
-    body_msg = ui_label(body, 30, 0, UI_DIM);
-    lv_obj_set_width(body_msg, 1400);
-    lv_label_set_long_mode(body_msg, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(body_msg, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(body_msg);
-
-    lv_obj_t *foot = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(foot, 0, 1080 - FOOT_H);
-    lv_obj_set_size(foot, SCR_W, FOOT_H);
-    lv_obj_set_style_border_side(foot, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_width(foot, 1, 0);
-    lv_obj_set_style_border_color(foot, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(foot, OPA(0.1), 0);
-    lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(foot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(foot, 32, 0);
-    lv_obj_set_style_opa(foot, OPA(0.55), 0);
-    hint(foot, _("Satellite"), UI_RED);
-    hint(foot, _("Options"), UI_GREEN);
-    hint(foot, _("Grouping"), UI_YELLOW);
-    hint(foot, _("Filter"), UI_HINT_BLUE);
-    hint(foot, _("Blue long: channels"), UI_HINT_BLUE);
-    hint_sym(foot, LV_SYMBOL_UP LV_SYMBOL_DOWN, _("Select"));
-    hint_sym(foot, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, _("Page"));
-    hint(foot, _("CH+/- group"), UI_TEXT);
-    hint(foot, _("OK play"), UI_TEXT);
-
-    /* position selection (Red) and group filter (Blue), as the group
-     * selection of the channel list */
-    pop = ui_box(root, 0x141414, OPA(0.97), 8);
-    lv_obj_set_width(pop, 900);
-    lv_obj_set_height(pop, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_height(pop, 918, 0);
-    lv_obj_set_style_border_width(pop, 1, 0);
-    lv_obj_set_style_border_color(pop, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(pop, OPA(0.15), 0);
-    lv_obj_set_style_pad_ver(pop, 24, 0);
-    lv_obj_set_flex_flow(pop, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_flag(pop, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scrollbar_mode(pop, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_align(pop, LV_ALIGN_CENTER, 0, 0);
-    pop_title = ui_label(pop, 24, 1, UI_TEXT);
-    lv_obj_set_style_text_opa(pop_title, OPA(0.6), 0);
-    lv_obj_set_style_pad_hor(pop_title, 32, 0);
-    lv_obj_set_style_pad_bottom(pop_title, 16, 0);
-    lv_obj_t *pl = ui_box(pop, 0xFFFFFF, OPA(0.1), 0);
-    lv_obj_set_size(pl, lv_pct(100), 1);
-    lv_obj_set_style_margin_bottom(pl, 8, 0);
-    pop_list = ui_box(pop, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_size(pop_list, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(pop_list, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_add_flag(pop, LV_OBJ_FLAG_HIDDEN);
+    if (sel >= scroll + page) scroll = sel - page + 1;
 }
 
 /* ---------------- Drawing ---------------- */
 
 static void fill_row(int i) {
-    row_ui *u = &rows[i];
     int r = scroll + i;
-    if (r >= g_nrows) {
-        lv_obj_add_flag(u->obj, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_remove_flag(u->obj, LV_OBJ_FLAG_HIDDEN);
+    if (i < 0 || r < 0 || r >= g_nrows) return;
     const cJSON *s = g_rows[r].svc;
     int g = group_starting_at(r);
-    if (g >= 0) {
-        lv_label_set_text(u->glabel, g_grp[g].label);
-        lv_obj_remove_flag(u->glabel, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(u->glabel, LV_OBJ_FLAG_HIDDEN);
-    }
     char buf[256];
-    if (g_rows[r].lcn) snprintf(buf, sizeof(buf), "%d  %s", g_rows[r].lcn, svc_name(s));
-    else snprintf(buf, sizeof(buf), "%s", svc_name(s));
-    lv_label_set_text(u->name, buf);
+    skin_item_int(vl, "rows", i, "sel", r == sel);
+    skin_item_str(vl, "rows", i, "group", g >= 0 ? g_grp[g].label : "");
+    skin_item_str(vl, "rows", i, "in", g_ngrp ? g_grp[group_at(r)].label : "");
+    skin_item_int(vl, "rows", i, "first", g >= 0 || !i);
+    if (g_rows[r].lcn) skin_item_int(vl, "rows", i, "lcn", g_rows[r].lcn);
+    else skin_item_str(vl, "rows", i, "lcn", "");
+    skin_item_str(vl, "rows", i, "name", svc_name(s));
 
     /* provider - kind (+ HbbTV) - transponder - network (a position may have
      * several: fixed dish and positioner) */
@@ -624,7 +466,12 @@ static void fill_row(int i) {
     const char *prov = svc_provider(s), *kind = jstr(s, "kind");
     snprintf(buf, sizeof(buf), "%s%s%s%s  \xC2\xB7  %s  \xC2\xB7  %s", prov, *prov ? "  \xC2\xB7  " : "", kind,
              jnum(s, "hbbtv") && strcmp(kind, "HbbTV") ? " + HbbTV" : "", mux, jstr(s, "network"));
-    lv_label_set_text(u->line2, buf);
+    skin_item_str(vl, "rows", i, "facts", buf);
+    skin_item_str(vl, "rows", i, "provider", prov);
+    skin_item_str(vl, "rows", i, "kind", kind);
+    skin_item_int(vl, "rows", i, "hbbtv", jnum(s, "hbbtv") != 0);
+    skin_item_str(vl, "rows", i, "mux", mux);
+    skin_item_str(vl, "rows", i, "network", jstr(s, "network"));
 
     /* languages of the sound, subtitles */
     size_t l = 0;
@@ -644,7 +491,7 @@ static void fill_row(int i) {
         }
     }
     if (!jget(s, "audio") && !buf[0]) snprintf(buf, sizeof(buf), "%s", _("Language unknown"));
-    lv_label_set_text(u->langs, buf);
+    skin_item_str(vl, "rows", i, "langs", buf);
 
     /* CA systems / free */
     l = 0;
@@ -661,46 +508,60 @@ static void fill_row(int i) {
         l += (size_t) snprintf(buf + l, sizeof(buf) - l, "%s%s", l ? ", " : "", n);
     }
     if (!buf[0]) snprintf(buf, sizeof(buf), "%s", jnum(s, "encrypted") ? _("Encrypted") : _("Free"));
-    lv_label_set_text(u->ca, buf);
-    lv_obj_set_style_text_color(u->ca, lv_color_hex(jnum(s, "encrypted") ? UI_RED : UI_DIM), 0);
-
-    lv_label_set_text(u->tag, jnum(s, "channelId") ? _("CHANNEL") : "");
-    lv_obj_set_style_bg_opa(u->obj, r == sel ? OPA(0.25) : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_outline_width(u->obj, r == sel ? 2 : 0, 0);
+    skin_item_str(vl, "rows", i, "ca", buf);
+    skin_item_int(vl, "rows", i, "enc", jnum(s, "encrypted") != 0);
+    skin_item_int(vl, "rows", i, "channel", jnum(s, "channelId") != 0);
 }
 
 static void update_header(void) {
-    char buf[320], lang[80];
-    snprintf(buf, sizeof(buf), "%s  \xC2\xB7  %s  \xC2\xB7  %s%s%s", _("All services"), v_source[0] ? v_source : "-",
-             group_name(v_group), v_filter[0] ? ": " : "", v_filter);
-    lv_label_set_text(hdr_left, buf);
-    snprintf(buf, sizeof(buf), "%s  \xC2\xB7  %s  \xC2\xB7  %s  \xC2\xB7  %d %s", kind_name(v_kind), enc_name(v_enc),
-             v_lang[0] ? lang_label(v_lang, lang, sizeof(lang)) : _("All languages"), g_nrows, _("services"));
-    lv_label_set_text(hdr_right, g_note[0] ? g_note : buf);
-    lv_obj_set_style_text_color(hdr_right, lv_color_hex(g_note[0] ? UI_YELLOW : UI_DIM), 0);
+    char lang[80];
+    skin_str(vl, "source", v_source[0] ? v_source : "-");
+    skin_str(vl, "grouping", group_name(v_group));
+    skin_str(vl, "filter", v_filter);
+    skin_fmt(vl, "view", "%s%s%s", group_name(v_group), v_filter[0] ? ": " : "", v_filter);
+    skin_str(vl, "kind", kind_name(v_kind));
+    skin_str(vl, "enc", enc_name(v_enc));
+    skin_str(vl, "lang", v_lang[0] ? lang_label(v_lang, lang, sizeof(lang)) : _("All languages"));
+    skin_int(vl, "count", g_nrows);
+    skin_str(vl, "note", g_note);
 }
 
 static void render(void) {
     update_header();
-    const char *msg = NULL;
+    const char *msg = "";
+    int loading = !g_err[0] && (loading_src || loading_svc || (v_group == G_BOUQUET && loading_bq));
     if (g_err[0]) msg = g_err;
-    else if (loading_src || loading_svc || (v_group == G_BOUQUET && loading_bq)) msg = _("Loading ...");
+    else if (loading) msg = _("Loading ...");
     else if (!g_nrows) msg = _("No services (other filters?)");
-    if (msg) {
-        lv_label_set_text(body_msg, msg);
-        lv_obj_remove_flag(body_msg, LV_OBJ_FLAG_HIDDEN);
-        for (int i = 0; i < ROWS; i++) lv_obj_add_flag(rows[i].obj, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_add_flag(body_msg, LV_OBJ_FLAG_HIDDEN);
-    for (int i = 0; i < ROWS; i++) fill_row(i);
+    skin_str(vl, "msg", msg);
+    skin_int(vl, "loading", loading);
+    int n = *msg ? 0 : g_nrows - scroll < page ? g_nrows - scroll : page;
+    skin_list_begin(vl, "rows");
+    for (int i = 0; i < n; i++) skin_list_add(vl, "rows", "row");
+    for (int i = 0; i < n; i++) fill_row(i);
+    skin_list_end(vl, "rows");
+}
+
+/* built, or built anew with another skin: as many rows as it shows */
+static void built(skin_view *v, void *user) {
+    (void) user;
+    page = skin_param(v, "rows", 10);
+    if (page < 1 || page > MAX_ROWS) page = 10;
+    if (!vl || !vis) return;
+    clamp_scroll();
+    render();
+    if (popup) skin_item_show(v, "groups", popup_idx);
+}
+
+void svclist_init(const svclist_actions *a) {
+    act = *a;
+    view_load();
+    vl = skin_view_new("list", lv_screen_active(), built, NULL);
 }
 
 static void update_selection(int old) {
-    for (int i = 0; i < ROWS; i++) {
-        int r = scroll + i;
-        if (r == old || r == sel) fill_row(i);
-    }
+    if (old >= scroll && old < scroll + page) fill_row(old - scroll);
+    if (sel >= scroll && sel < scroll + page) fill_row(sel - scroll);
 }
 
 /* the rows anew (filter, grouping, data), keeping the selected service */
@@ -713,7 +574,7 @@ static void rebuild(void) {
     int idx = find_row(keep);
     if (idx >= 0) {
         sel = idx;
-        scroll = want_id[0] ? idx - ROWS / 2 : idx - top;
+        scroll = want_id[0] ? idx - page / 2 : idx - top;
     } else if (sel >= g_nrows) {
         sel = 0;
         scroll = 0;
@@ -881,35 +742,24 @@ static const char *pop_entry(int i, int *n, int *cur) {
 }
 
 static void popup_render(void) {
-    lv_obj_clean(pop_list);
+    skin_list_begin(vl, "groups");
     for (int i = 0, n = pop_count(); i < n; i++) {
-        int cnt, cur;
-        const char *label = pop_entry(i, &cnt, &cur);
-        lv_obj_t *it = ui_box(pop_list, UI_BLUE, i == popup_idx ? OPA(0.25) : LV_OPA_TRANSP, 0);
-        lv_obj_set_size(it, lv_pct(50), LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(it, 32, 0);
-        lv_obj_set_style_pad_ver(it, 12, 0);
-        lv_obj_t *l = ui_label(it, 26, 0, cur ? UI_BLUE : UI_TEXT);
-        lv_obj_set_width(l, lv_pct(100));
-        ui_label_dots(l);
-        lv_label_set_text_fmt(l, "%s  (%d)", label, cnt);
+        int cnt, cur, k = skin_list_add(vl, "groups", "group");
+        skin_item_str(vl, "groups", k, "label", pop_entry(i, &cnt, &cur));
+        skin_item_int(vl, "groups", k, "n", cnt);
+        skin_item_int(vl, "groups", k, "cur", cur);
+        skin_item_int(vl, "groups", k, "sel", i == popup_idx);
     }
-    lv_obj_update_layout(pop);
-    lv_obj_t *it = lv_obj_get_child(pop_list, popup_idx);
-    if (it) lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF);
+    skin_list_end(vl, "groups");
 }
 
 static void popup_move(int d) {
     int n = popup_idx + d;
     if (n < 0 || n >= pop_count()) return;
-    lv_obj_t *o = lv_obj_get_child(pop_list, popup_idx);
-    if (o) lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    skin_item_int(vl, "groups", popup_idx, "sel", 0);
     popup_idx = n;
-    o = lv_obj_get_child(pop_list, popup_idx);
-    if (o) {
-        lv_obj_set_style_bg_opa(o, OPA(0.25), 0);
-        lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
-    }
+    skin_item_int(vl, "groups", popup_idx, "sel", 1);
+    skin_item_show(vl, "groups", popup_idx);
 }
 
 static void popup_show(int mode) {
@@ -922,14 +772,15 @@ static void popup_show(int mode) {
         pop_entry(i, &cnt, &cur);
         if (cur) popup_idx = i;
     }
-    lv_label_set_text(pop_title, mode == POP_SOURCES ? _("Satellites and networks") : filter_title());
-    lv_obj_remove_flag(pop, LV_OBJ_FLAG_HIDDEN);
+    skin_str(vl, "pop.title", mode == POP_SOURCES ? _("Satellites and networks") : filter_title());
     popup_render();
+    skin_int(vl, "popup", 1);
+    skin_item_show(vl, "groups", popup_idx);
 }
 
 static void popup_hide(void) {
     popup = 0;
-    lv_obj_add_flag(pop, LV_OBJ_FLAG_HIDDEN);
+    skin_int(vl, "popup", 0);
 }
 
 static void choose_source(int i) {
@@ -1126,7 +977,7 @@ static void move_up(void) {
     if (sel <= 0) return;
     int old = sel--;
     if (sel < scroll) {
-        scroll = scroll - ROWS > 0 ? scroll - ROWS : 0;
+        scroll = scroll - page > 0 ? scroll - page : 0;
         render();
     } else {
         update_selection(old);
@@ -1136,9 +987,9 @@ static void move_up(void) {
 static void move_down(void) {
     if (sel >= g_nrows - 1) return;
     int old = sel++;
-    if (sel >= scroll + ROWS) {
-        int smax = g_nrows - ROWS > 0 ? g_nrows - ROWS : 0;
-        scroll = scroll + ROWS < smax ? scroll + ROWS : smax;
+    if (sel >= scroll + page) {
+        int smax = g_nrows - page > 0 ? g_nrows - page : 0;
+        scroll = scroll + page < smax ? scroll + page : smax;
         render();
     } else {
         update_selection(old);
@@ -1146,16 +997,16 @@ static void move_down(void) {
 }
 
 static void page_up(void) {
-    sel = sel - ROWS > 0 ? sel - ROWS : 0;
-    scroll = scroll - ROWS > 0 ? scroll - ROWS : 0;
+    sel = sel - page > 0 ? sel - page : 0;
+    scroll = scroll - page > 0 ? scroll - page : 0;
     render();
 }
 
 static void page_down(void) {
     int max = g_nrows - 1;
-    sel = sel + ROWS < max ? sel + ROWS : max;
-    int smax = g_nrows - ROWS > 0 ? g_nrows - ROWS : 0;
-    scroll = scroll + ROWS < smax ? scroll + ROWS : smax;
+    sel = sel + page < max ? sel + page : max;
+    int smax = g_nrows - page > 0 ? g_nrows - page : 0;
+    scroll = scroll + page < smax ? scroll + page : smax;
     if (sel < 0) sel = 0;
     render();
 }
@@ -1193,7 +1044,7 @@ void svclist_open(const char *playing_id) {
     vis = 1;
     popup_hide();
     snprintf(want_id, sizeof(want_id), "%s", playing_id ? playing_id : "");
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN);
+    skin_show(vl, 1);
     if (!g_src || g_err[0]) {
         load_sources(); /* (after a refusal: the right may have been given since) */
     } else if (!g_svc && !loading_svc) {
@@ -1208,7 +1059,7 @@ void svclist_close(void) {
     if (!vis) return;
     vis = 0;
     popup_hide();
-    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
+    skin_show(vl, 0);
 }
 
 int svclist_visible(void) { return vis; }
@@ -1263,26 +1114,20 @@ int svclist_key(int key) {
 int svclist_pointer(int ev, int x, int y) {
     if (!vis) return 0;
     if (popup) {
-        int n = (int) lv_obj_get_child_count(pop_list);
-        for (int i = 0; i < n; i++) {
-            if (!ui_hit(lv_obj_get_child(pop_list, i), x, y)) continue;
-            if (i != popup_idx) popup_move(i - popup_idx);
-            if (ev == PTR_UP) popup_choose(i);
-            break;
-        }
+        int i = skin_item_at(vl, "groups", x, y);
+        if (i < 0) return 1;
+        if (i != popup_idx) popup_move(i - popup_idx);
+        if (ev == PTR_UP) popup_choose(i);
         return 1;
     }
-    for (int i = 0; i < ROWS; i++) {
-        if (scroll + i >= g_nrows || !ui_hit(rows[i].obj, x, y)) continue;
-        int r = scroll + i;
-        if (r != sel) {
-            int old = sel;
-            sel = r;
-            update_selection(old);
-        }
-        if (ev == PTR_UP) play_selected();
-        break;
+    int i = skin_item_at(vl, "rows", x, y), r = scroll + i;
+    if (i < 0 || r >= g_nrows) return 1;
+    if (r != sel) {
+        int old = sel;
+        sel = r;
+        update_selection(old);
     }
+    if (ev == PTR_UP) play_selected();
     return 1;
 }
 

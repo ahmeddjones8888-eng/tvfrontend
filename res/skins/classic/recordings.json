@@ -1,0 +1,248 @@
+{
+ "type": "box",
+ "style": "rc_root",
+ "w": 1920,
+ "h": 1080,
+ "params": {
+  "rows": 9
+ },
+ "children": [
+  {
+   "type": "box",
+   "x": 0,
+   "y": 0,
+   "w": 1920,
+   "h": 70,
+   "style": "rc_head",
+   "children": [
+    {
+     "type": "label",
+     "style": "rc_h1",
+     "text": "{@Recordings}",
+     "align": "left_mid",
+     "x": 40
+    },
+    {
+     "type": "label",
+     "style": "rc_folder",
+     "text": "›   {folder}",
+     "w": 1300,
+     "long": "dots",
+     "align": "left_mid",
+     "x": 230,
+     "visible": "folder"
+    },
+    {
+     "type": "label",
+     "style": "rc_pos",
+     "text": "{pos}",
+     "align": "right_mid",
+     "x": -40,
+     "y": 1
+    }
+   ]
+  },
+  {
+   "type": "list",
+   "items": "rows",
+   "templates": {
+    "row": {
+     "type": "box",
+     "style": "rc_row",
+     "w": 1100,
+     "h": 100,
+     "states": {
+      "focused": "sel"
+     },
+     "children": [
+      {
+       "type": "box",
+       "style": "rc_line",
+       "x": 0,
+       "y": 99,
+       "w": 1100,
+       "h": 1
+      },
+      {
+       "type": "image",
+       "src": "{icon}",
+       "w": 90,
+       "h": 54,
+       "align": "left_mid",
+       "x": 40
+      },
+      {
+       "type": "box",
+       "style": "rc_badge",
+       "w": 90,
+       "h": 54,
+       "align": "left_mid",
+       "x": 40,
+       "visible": "badge",
+       "style_if": {
+        "timers": "rc_badge_t"
+       },
+       "children": [
+        {
+         "type": "label",
+         "style": "rc_bnum",
+         "text": "{badge}",
+         "align": "center"
+        }
+       ]
+      },
+      {
+       "type": "label",
+       "style": "rc_title",
+       "text": "{title}",
+       "w": 768,
+       "long": "dots",
+       "x": 152,
+       "y": 14,
+       "style_if": {
+        "watched": "rc_seen"
+       }
+      },
+      {
+       "type": "label",
+       "style": "rc_sub",
+       "text": "{sub}",
+       "w": 768,
+       "long": "dots",
+       "x": 152,
+       "y": 51
+      },
+      {
+       "type": "bar",
+       "style": "rc_bar",
+       "indicator": "rc_ind",
+       "value": "progress",
+       "w": 120,
+       "h": 6,
+       "align": "right_mid",
+       "x": -28,
+       "visible": "progress"
+      },
+      {
+       "type": "label",
+       "style": "rc_check",
+       "text": "",
+       "align": "right_mid",
+       "x": -40,
+       "visible": "watched & !live"
+      },
+      {
+       "type": "box",
+       "style": "rc_live",
+       "align": "right_mid",
+       "x": -28,
+       "visible": "live",
+       "children": [
+        {
+         "type": "label",
+         "style": "rc_livet",
+         "text": "REC"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "x": 0,
+   "y": 82,
+   "w": 1100,
+   "flow": "column"
+  },
+  {
+   "type": "label",
+   "style": "rc_empty",
+   "text": "{empty}",
+   "x": 40,
+   "y": 130,
+   "visible": "empty"
+  },
+  {
+   "type": "box",
+   "style": "rc_detail",
+   "x": 1100,
+   "y": 70,
+   "w": 820,
+   "h": 960,
+   "flow": "column",
+   "visible": "detail",
+   "children": [
+    {
+     "type": "image",
+     "src": "{icon}",
+     "style": "rc_dicon",
+     "w": 160,
+     "h": 96
+    },
+    {
+     "type": "label",
+     "style": "rc_dtitle",
+     "text": "{title}",
+     "w": 720
+    },
+    {
+     "type": "label",
+     "style": "rc_dsub",
+     "text": "{sub}",
+     "w": 720,
+     "visible": "sub"
+    },
+    {
+     "type": "label",
+     "style": "rc_dmeta",
+     "text": "{meta}",
+     "w": 720,
+     "visible": "meta"
+    },
+    {
+     "type": "label",
+     "style": "rc_dmeta",
+     "text": "{meta2}",
+     "w": 720,
+     "visible": "meta2"
+    },
+    {
+     "type": "label",
+     "style": "rc_dtech",
+     "text": "{tech}",
+     "w": 720,
+     "visible": "tech"
+    },
+    {
+     "type": "label",
+     "style": "rc_dstatus",
+     "text": "{status}",
+     "w": 720,
+     "visible": "status"
+    },
+    {
+     "type": "label",
+     "style": "rc_ddesc",
+     "text": "{desc}",
+     "w": 720,
+     "visible": "desc"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "rc_foot",
+   "x": 0,
+   "y": 1030,
+   "w": 1920,
+   "h": 50,
+   "children": [
+    {
+     "type": "label",
+     "style": "rc_foott",
+     "text": "{@Up/down select        Left/right page        OK play / open        Back up / close}",
+     "align": "center"
+    }
+   ]
+  }
+ ]
+}

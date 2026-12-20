@@ -1,0 +1,42 @@
+{
+  "type": "box", "style": "panel", "w": 1760, "h": 362, "align": "bottom_mid", "y": -50,
+  "children": [
+    {"type": "image", "id": "logo", "x": 28, "y": 28, "w": 210, "h": 118, "src": "{ch.logo}"},
+    {"include": "rx", "x": 28, "y": 156},
+    {"type": "box", "x": 270, "y": 22, "flow": "row", "cross": "center", "gap": 22, "children": [
+      {"type": "label", "style": "num", "text": "{ch.num}", "visible": "ch.num"},
+      {"type": "label", "style": "name", "text": "{ch.name}"}
+    ]},
+    {"type": "label", "style": "clock", "text": "{clock}", "align": "top_right", "x": -32, "y": 26},
+
+    {"type": "label", "style": "now_time", "text": "{now.time}", "x": 270, "y": 92},
+    {"type": "label", "style": "now_title", "text": "{now.title}", "x": 470, "y": 88, "w": 1000, "long": "scroll"},
+    {"type": "label", "style": "now_left", "text": "{now.left}", "align": "top_right", "x": -32, "y": 92},
+    {"type": "label", "style": "now_sub", "text": "{now.sub}", "x": 470, "y": 130, "w": 1000, "long": "dots"},
+    {"type": "bar", "id": "bar", "style": "bar", "indicator": "bar_ind", "value": "now.progress",
+     "x": 270, "y": 168, "w": 1458, "h": 8},
+    {"type": "label", "style": "plot", "text": "{now.plot}", "x": 270, "y": 186, "w": 1458, "long": "dots", "lines": 2},
+
+    {"type": "label", "style": "next_time", "text": "{next.time}", "x": 270, "y": 256},
+    {"type": "label", "style": "next_title", "text": "{next.title}", "x": 470, "y": 253, "w": 1250, "long": "dots"},
+
+    {"type": "box", "x": 270, "y": 306, "w": 1460, "h": 40, "flow": "row", "cross": "center", "track": "center", "gap": 8,
+     "children": [
+      {"type": "box", "style": "chip_tag", "visible": "video", "children": [
+        {"type": "label", "style": "chip_tag_text", "text": "{@VIDEO}"}]},
+      {"type": "box", "style": "chip_on", "visible": "video", "children": [
+        {"type": "label", "style": "chip_on_text", "text": "{video}"}]},
+      {"type": "box", "style": "chip_tag", "style_if": {"video": "chip_tag_next"}, "visible": "audio.n", "children": [
+        {"type": "label", "style": "chip_tag_text", "text": "{@AUDIO}"}]},
+      {"type": "list", "items": "audio", "flow": "row", "cross": "center", "gap": 8, "templates": {
+        "item": {"type": "box", "style": "chip", "children": [
+          {"type": "label", "style": "chip_text", "text": "{text}"}]},
+        "current": {"type": "box", "style": "chip_on", "children": [
+          {"type": "label", "style": "chip_on_text", "text": "{text}"}]}
+      }}
+    ]},
+
+    {"type": "box", "id": "seek", "style": "seek", "visible": "seek.on", "children": [
+      {"type": "label", "style": "seek_text", "text": "{seek.text}"}]}
+  ]
+}

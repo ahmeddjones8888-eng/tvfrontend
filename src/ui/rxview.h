@@ -7,7 +7,7 @@
  */
 #pragma once
 
-#include "lvgl.h"
+#include "skin.h"
 
 /* reception, preformatted (main.c) */
 typedef struct {
@@ -25,10 +25,7 @@ typedef struct {
     char quality[64];     /* detail: "Good · BER 0 · UNC 0", "" = none */
 } osd_rx;
 
-typedef struct rxview rxview;
-
-/* at x/y of parent, 222 px wide; detail: quality line and DVB ids (info window) */
-rxview *rxview_create(lv_obj_t *parent, int x, int y, int detail);
-/* r NULL = no reception; ids "" = none (detail only) */
-void rxview_set(rxview *v, const osd_rx *r, const char *ids);
-void rxview_show(rxview *v, int on);
+/* the values of the block for a skin view: rx.provider, rx.snr, rx.signal, rx.snr_v, rx.signal_v (0..1000),
+ * rx.level, rx.ca, rx.ca_failed, rx.via, rx.quality, rx.ids. r NULL = no reception; detail: the error counters are
+ * in the quality line, not in rx.via; ids "" or NULL = none */
+void rxview_set(skin_view *v, const osd_rx *r, const char *ids, int detail);

@@ -1,0 +1,53 @@
+{
+ "type": "box",
+ "style": "dl_box",
+ "w": 760,
+ "flow": "column",
+ "scroll": true,
+ "align": "center",
+ "children": [
+  {
+   "type": "label",
+   "style": "dl_title",
+   "text": "{title}"
+  },
+  {
+   "type": "box",
+   "style": "dl_line",
+   "w": "100%",
+   "h": 1
+  },
+  {
+   "type": "list",
+   "items": "options",
+   "templates": {
+    "option": {
+     "type": "box",
+     "style": "dl_opt",
+     "w": "100%",
+     "states": {
+      "focused": "sel"
+     },
+     "children": [
+      {
+       "type": "label",
+       "style": "dl_label",
+       "text": "{label}",
+       "w": 640,
+       "long": "dots"
+      },
+      {
+       "type": "label",
+       "style": "dl_check",
+       "text": "",
+       "align": "right_mid",
+       "visible": "checked"
+      }
+     ]
+    }
+   },
+   "w": "100%",
+   "flow": "column"
+  }
+ ]
+}

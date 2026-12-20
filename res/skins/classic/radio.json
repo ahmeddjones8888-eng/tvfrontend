@@ -1,0 +1,278 @@
+{
+ "type": "box",
+ "style": "rd_root",
+ "w": 1920,
+ "h": 1080,
+ "children": [
+  {
+   "type": "box",
+   "id": "card",
+   "style": "rd_card",
+   "w": 1040,
+   "flow": "column",
+   "cross": "center",
+   "children": [
+    {
+     "type": "box",
+     "style": "rd_pic",
+     "w": 480,
+     "h": 360,
+     "visible": "slide",
+     "children": [
+      {
+       "type": "image",
+       "src": null,
+       "picture": "slide",
+       "w": 480,
+       "h": 360
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "style": "rd_pic",
+     "w": 420,
+     "h": 236,
+     "visible": "logo.on & !slide",
+     "children": [
+      {
+       "type": "image",
+       "src": "{logo}",
+       "loaded": "logo.on",
+       "w": 420,
+       "h": 236
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "w": 960,
+     "h": 56,
+     "flow": "row",
+     "main": "center",
+     "cross": "center",
+     "track": "start",
+     "gap": 22,
+     "children": [
+      {
+       "type": "label",
+       "style": "rd_num",
+       "text": "{num}",
+       "visible": "num"
+      },
+      {
+       "type": "label",
+       "style": "rd_name",
+       "text": "{name}",
+       "long": "dots",
+       "style_if": {
+        "tp": "rd_name_tp"
+       }
+      },
+      {
+       "type": "label",
+       "style": "rd_tp",
+       "text": "TP",
+       "visible": "tp",
+       "style_if": {
+        "ta": "rd_yellow"
+       }
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "style": "rd_pty_b",
+     "w": 1040,
+     "h": 36,
+     "visible": "pty",
+     "children": [
+      {
+       "type": "label",
+       "style": "rd_pty",
+       "text": "{pty}",
+       "align": "top_mid",
+       "style_if": {
+        "test": "rd_yellow",
+        "alarm": "rd_alarm"
+       }
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "style": "rd_ta_b",
+     "w": 1040,
+     "h": 40,
+     "visible": "ta",
+     "style_if": {
+      "!pty": "rd_g16"
+     },
+     "children": [
+      {
+       "type": "label",
+       "style": "rd_ta",
+       "text": "{@Traffic announcement}",
+       "align": "top_mid"
+      }
+     ]
+    },
+    {
+     "type": "label",
+     "style": "rd_rt",
+     "text": "{play}",
+     "w": 920,
+     "fixed": true,
+     "fit": [
+      {
+       "font": "34 bold",
+       "lines": 1
+      },
+      {
+       "font": "34 bold",
+       "lines": 2
+      },
+      {
+       "font": "28 bold",
+       "lines": 2
+      },
+      {
+       "font": "28 bold",
+       "lines": 3
+      }
+     ],
+     "visible": "play",
+     "style_if": {
+      "!pty & !ta": "rd_g16"
+     }
+    },
+    {
+     "type": "label",
+     "style": "rd_rt",
+     "text": "{text}",
+     "w": 920,
+     "fixed": true,
+     "fit": [
+      {
+       "font": "34 bold",
+       "lines": 1
+      },
+      {
+       "font": "34 bold",
+       "lines": 2
+      },
+      {
+       "font": "28 bold",
+       "lines": 2
+      },
+      {
+       "font": "28 bold",
+       "lines": 3
+      }
+     ],
+     "visible": "text",
+     "style_if": {
+      "!pty & !ta": "rd_g16",
+      "play": "rd_under"
+     }
+    },
+    {
+     "type": "box",
+     "style": "rd_now",
+     "flow": "column",
+     "cross": "center",
+     "gap": 18,
+     "visible": "now.title",
+     "style_if": {
+      "!pty & !ta": "rd_g16",
+      "play": "rd_g12",
+      "text": "rd_g18"
+     },
+     "children": [
+      {
+       "type": "box",
+       "w": 960,
+       "flow": "row",
+       "main": "center",
+       "cross": "center",
+       "gap": 22,
+       "children": [
+        {
+         "type": "label",
+         "style": "rd_now_time",
+         "text": "{now.time}"
+        },
+        {
+         "type": "label",
+         "style": "rd_now_title",
+         "text": "{now.title}",
+         "w": 720,
+         "fit": [
+          {
+           "font": "30",
+           "lines": 1
+          },
+          {
+           "font": "30",
+           "lines": 2
+          },
+          {
+           "font": "26",
+           "lines": 2
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "box",
+       "w": 860,
+       "h": 8,
+       "children": [
+        {
+         "type": "bar",
+         "style": "rd_bar",
+         "indicator": "rd_ind",
+         "value": "now.progress",
+         "w": 860,
+         "h": 8,
+         "visible": "now.timed"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "box",
+     "style": "rd_now",
+     "h": 36,
+     "visible": "next",
+     "style_if": {
+      "!pty & !ta": "rd_g16",
+      "play": "rd_g12",
+      "text": "rd_g18",
+      "now.title": "rd_g14"
+     },
+     "children": [
+      {
+       "type": "label",
+       "style": "rd_next",
+       "text": "{next}",
+       "w": 860,
+       "long": "dots"
+      }
+     ]
+    },
+    {
+     "type": "label",
+     "style": "rd_clock",
+     "text": "{clock}",
+     "float": true,
+     "align": "top_right",
+     "x": -28,
+     "y": -8
+    }
+   ]
+  }
+ ]
+}

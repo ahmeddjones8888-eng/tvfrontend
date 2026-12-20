@@ -3,7 +3,8 @@
 """Check the UI translations against the sources.
 
 Collects every _("...") and N_("...") text from src/ (adjacent string
-literals joined, C escapes decoded) and compares each res/lang/*.json:
+literals joined, C escapes decoded) and every {@...} text of the skins
+(res/skins/*/*.json) and compares each res/lang/*.json:
 missing entries (stay English), stale entries (text no longer in the
 sources) and printf conversions that differ between text and translation
 (that would crash or garble). Exit code 1 only for conversion mismatches
@@ -16,6 +17,7 @@ import json, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CALL = re.compile(r'\bN?_\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)')
 LIT = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+SKIN_TEXT = re.compile(r'\{@([^{}]+)\}')
 CONV = re.compile(r'%(?:%|[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?(?:hh|h|ll|l|z|j|t|L)?[diouxXeEfgGcspn])')
 
 
@@ -43,6 +45,27 @@ def texts():
             for m in CALL.finditer(src):
                 t = decode(''.join(LIT.findall(m.group(1))))
                 out.setdefault(t, '%s:%d' % (os.path.relpath(p, ROOT), src.count('\n', 0, m.start()) + 1))
+    # the skins: {@Text} in a text of a layout
+    for dp, _, fn in os.walk(os.path.join(ROOT, 'res', 'skins')):
+        for f in fn:
+            if not f.endswith('.json'):
+                continue
+            p = os.path.join(dp, f)
+            try:
+                doc = json.load(open(p, encoding='utf-8'))
+            except ValueError as e:
+                print('%s: %s' % (os.path.relpath(p, ROOT), e))
+                continue
+            todo = [doc]
+            while todo:
+                v = todo.pop()
+                if isinstance(v, dict):
+                    todo.extend(v.values())
+                elif isinstance(v, list):
+                    todo.extend(v)
+                elif isinstance(v, str):
+                    for t in SKIN_TEXT.findall(v):
+                        out.setdefault(t, os.path.relpath(p, ROOT))
     return out
 
 

@@ -1,0 +1,20 @@
+{
+  "type": "box", "w": 222, "h": 196, "visible": "rx.on",
+  "children": [
+    {"type": "label", "style": "rx_prov", "text": "{rx.provider}", "x": 0, "y": 0, "w": 222, "long": "dots"},
+
+    {"type": "label", "style": "rx_name", "text": "SNR", "x": 0, "y": 40, "visible": "rx.snr"},
+    {"type": "bar", "style": "bar", "indicator": "rx_ind", "value": "rx.snr_v", "x": 62, "y": 48, "w": 64, "h": 8,
+     "indicator_if": {"rx.level=1": "rx_good", "rx.level=2": "rx_weak", "rx.level=3": "rx_bad"}, "visible": "rx.snr"},
+    {"type": "label", "style": "rx_val", "text": "{rx.snr}", "x": 134, "y": 38, "visible": "rx.snr"},
+
+    {"type": "label", "style": "rx_name", "text": "{@Signal}", "x": 0, "y": 70, "visible": "rx.signal"},
+    {"type": "bar", "style": "bar", "indicator": "rx_ind", "value": "rx.signal_v", "x": 62, "y": 78, "w": 64, "h": 8,
+     "indicator_if": {"rx.level=1": "rx_good", "rx.level=2": "rx_weak", "rx.level=3": "rx_bad"}, "visible": "rx.signal"},
+    {"type": "label", "style": "rx_val", "text": "{rx.signal}", "x": 134, "y": 68, "visible": "rx.signal"},
+
+    {"type": "box", "style": "rx_ca", "style_if": {"rx.ca_failed": "rx_ca_failed"}, "x": 0, "y": 106, "visible": "rx.ca",
+     "children": [{"type": "label", "style": "rx_ca_text", "text": "{rx.ca}", "long": "dots"}]},
+    {"type": "label", "style": "rx_via", "text": "{rx.via}", "x": 0, "y": 144, "w": 222, "long": "clip", "lines": 2}
+  ]
+}

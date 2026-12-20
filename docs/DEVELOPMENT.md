@@ -244,6 +244,7 @@ launch parameters except the setting ones are kept), Back/Cancel discards.
 | Setting | Default | Notes |
 |---|---|---|
 | Language | Automatic (TV) | every `res/lang/*.json` plus English |
+| Skin, Skin of the banner | Classic, As the others | look and layout of the screens (`res/skins`, see [SKINS.md](SKINS.md)); take effect without the restart |
 | Key layout | Standard | Standard: green long = settings; HbbTV first: HbbTV starts visibly, settings with a long red press (see "Keys") |
 | Search for servers | – | OK: mDNS query for `_htsp._tcp` (tvh's Avahi announcement, `mdns.c`), 1.5 s; left/right picks a server found and fills address and ports |
 | TVheadend server address, HTTP/HTSP port | – (build option `TVF_DEFAULT_TVH_HOST`), 9981, 9982 | without an address TVF searches at the start: exactly one server is taken (restart), else the page opens |
@@ -404,6 +405,8 @@ in a trusted network only.
     echo "CHANNEL 208" | socat - UDP:<tv>:5556              # tune a channel by its number (instead of digits)
     echo "SERVICE <uuid> SWR3" | socat - UDP:<tv>:5556      # play a service of tvh without a channel (as the service list does; name optional)
     echo "TRAFFIC 1" | socat - UDP:<tv>:5556                # test: a traffic announcement of the channel on (TRAFFIC 0: off) - its volume steps
+    echo "SKIN glass" | socat - UDP:<tv>:5556               # a skin for all screens (SKIN banner glass: for a group; SKIN reload: read the files again); not stored
+    echo "FRAMES" | socat - UDP:<tv>:5556                   # log what drawing the UI took since the last FRAMES (count, sum, longest pass)
     echo "PTR UP 300 480" | socat - UDP:<tv>:5556          # pointer: MOVE/DOWN/UP x y
     echo 'LUNA luna://com.webos.settingsservice/getSystemSettings {"keys":["localeInfo"]}' \
         | socat - UDP:<tv>:5556                            # system service, reply in the log
@@ -465,6 +468,7 @@ read-only by `mkgrid.py`/`mkrecs.py` from a running TVF's Kodi JSON-RPC, `TVF_KO
 | `src/ui` | `ui.c` (fonts, images, building blocks), `ui_sdl.c` (display), `osd.c`, `info.c`, `epg.c`, `choice.c`, `recdlg.c`, `recbrowser.c`, `settings.c`, `ttx.c`, `subs.c`, `imgtrim.c`, `keys.c`, `lv_conf.h` |
 | `third_party` | LVGL (submodule), cJSON, minimp3, stb, Chromium CDM headers |
 | `res/fonts` | Lato (OFL), Bedstead (CC0, teletext) |
+| `res/skins` | the skins: look and layout of the screens as JSON, with their fonts (`src/ui/skin.c`, [SKINS.md](SKINS.md)) |
 | `res/hbbtv` | OIPF replacement (`polyfill.js`), `media.js`, `drm.js`, dash.js, `entry.json`, `egress.json` (+ example) |
 | `res/lang`, `res/langnames` | UI translations (`de.json`), see "Languages"; language names |
 | `licenses`, `THIRD_PARTY_NOTICES.md` | third-party licences (also packed into the IPK) |

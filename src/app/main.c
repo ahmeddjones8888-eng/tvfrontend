@@ -45,6 +45,7 @@
 #include "relay.h"
 #include "recdlg.h"
 #include "recplay.h"
+#include "skin.h"
 #include "settings.h"
 #include "subs.h"
 #include "sidedata.h"
@@ -157,6 +158,7 @@ static int g_restart; /* settings saved: restart after cleaning up */
  * Otherwise "Standard" (classic). The settings are Red long without a visible
  * HbbTV in both. */
 static int g_keys_hbbtv;
+static uint32_t g_fr_n, g_fr_sum, g_fr_max; /* debug port "FRAMES": passes of the UI that took time, their sum and longest */
 static int g_ta_test; /* debug port "TRAFFIC 1": a traffic announcement of the channel as if its RDS said so */
 /* "radio.hbbtv" = screen: the HbbTV app of a radio station (the ARD's carry
  * their visual radio so) does not start by itself with "HbbTV first" - TVF's
@@ -1848,6 +1850,8 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.saver_dim")) snprintf(out, n, "1");
     else if (!strcmp(key, "ui.saver_dark")) snprintf(out, n, "5");
     else if (!strcmp(key, "ui.lang")) snprintf(out, n, "auto");
+    else if (!strcmp(key, "ui.skin")) snprintf(out, n, "classic");
+    else if (!strncmp(key, "ui.skin.", 8)) snprintf(out, n, "auto");
     else if (!strcmp(key, "radio.ta")) snprintf(out, n, "switch");
     else if (!strcmp(key, "radio.ta_volume")) snprintf(out, n, "0");
     else if (!strcmp(key, "radio.hbbtv")) snprintf(out, n, "app");
@@ -2221,6 +2225,19 @@ static void on_debug(const char *c) {
         player_test_drop_video(app.pl, atoi(c + 6));
     } else if (!strncmp(c, "CUT", 3) && (!c[3] || c[3] == ' ')) { /* CUT [n]: cut the file connection (test) */
         player_test_cut(app.pl, c[3] ? atoi(c + 4) : 0);
+    } else if (!strcmp(c, "FRAMES")) {
+        /* FRAMES: what drawing the UI took since the last FRAMES (how heavy is a skin on this TV?) */
+        mt_log("[app] UI passes that took time: %u, %u ms in all, the longest %u ms", g_fr_n, g_fr_sum, g_fr_max);
+        g_fr_n = g_fr_sum = g_fr_max = 0;
+    } else if (!strncmp(c, "SKIN ", 5)) {
+        /* SKIN <id>: this skin for all screens; SKIN <group> <id>: for a group of them ("banner");
+         * SKIN reload: read the files again. Not stored: the settings are as they were. */
+        char a[32] = "", b[32] = "";
+        int na = sscanf(c + 5, "%31s %31s", a, b);
+        if (na == 1 && !strcmp(a, "reload")) skin_reload();
+        else if (na == 2) skin_select(a, b);
+        else if (na == 1) skin_select(NULL, a);
+        mt_log("[app] skin %s %s", a, b);
     } else if (!strncmp(c, "TRAFFIC ", 8)) { /* TRAFFIC 1|0: a traffic announcement of the channel on/off (test) */
         g_ta_test = atoi(c + 8) != 0;
         mt_log("[app] test: traffic announcement %s", g_ta_test ? "on" : "off");
@@ -2945,6 +2962,7 @@ int main(int argc, char *argv[]) {
         i18n_init(res, lang);
     }
     if (ui_init(ren, SCREEN_W, SCREEN_H, res) != 0) return 1;
+    settings_skins_apply(); /* before the screens are built */
     subs_actions sa = {subs_now_pts};
     radio_init(); /* the lowest: a channel without a picture */
     subs_init(&sa); /* lies below banner and menus */
@@ -3057,7 +3075,14 @@ int main(int argc, char *argv[]) {
     }
 
     while (!g_quit) {
+        uint32_t f0 = SDL_GetTicks();
         uint32_t wait = ui_frame();
+        uint32_t fd = SDL_GetTicks() - f0;
+        if (fd) { /* (a pass that drew nothing takes no time worth counting) */
+            g_fr_n++;
+            g_fr_sum += fd;
+            if (fd > g_fr_max) g_fr_max = fd;
+        }
         if (wait > 20) wait = 20;
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, (int) wait)) {

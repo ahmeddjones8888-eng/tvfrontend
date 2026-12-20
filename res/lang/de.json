@@ -330,5 +330,15 @@
   "Filter by transponder": "Nach Transponder filtern",
   "By programme type": "Nach Programmart",
   "Filter by programme type": "Nach Programmart filtern",
-  "No programme type": "Ohne Programmart"
+  "No programme type": "Ohne Programmart",
+  "Next": "Danach",
+  "TV guide": "Programm",
+  "Skin": "Skin",
+  "All screens": "Alle Bildschirme",
+  "Banner": "Banner",
+  "Channel list and guide": "Senderliste und Programm",
+  "Service list": "Dienstliste",
+  "Programme information": "Sendungsinfo",
+  "Settings and menus": "Einstellungen und Menüs",
+  "As the others": "Wie die anderen"
 }

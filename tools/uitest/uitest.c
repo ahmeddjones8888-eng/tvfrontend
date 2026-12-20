@@ -3,7 +3,8 @@
  * PNG (over a stand-in "video"). Keys from argv.
  *   uitest <res> <grid.json> <out-prefix> [step ...]
  * Step: key name (UP DOWN LEFT RIGHT OK BACK RED GREEN YELLOW BLUE CH+ CH-),
- * "open", "osd", "settings", "shot" (write PNG), D0..D9 digits; "radio" shows
+ * "open", "osd", "settings", "shot" (write PNG), D0..D9 digits; "oklong" OK held in the guide (the regions
+ * of a channel are made up from its programmes); "radio" shows
  * the radio screen (logo from $RADIO_LOGO, an http URL), "slide:<file>" a slide of the slideshow in it, "radio0" without a
  * logo and a programme, "radio1" also without them but with RadioText, "saver1"/"saver2" the screen protection,
  * "radiopty1".."radiopty3" the programme type (PTY, with PTYN, an alarm),
@@ -22,6 +23,7 @@
 #include "keys.h"
 #include "log.h"
 #include "osd.h"
+#include "skin.h"
 #include "radio.h"
 #include "saver.h"
 #include "ui.h"
@@ -40,16 +42,50 @@ static int shots;
 static const char *prefix;
 
 static uint32_t skew; /* "skip:<ms>": the clock jumps ahead */
+/* UITEST_SIM=1: a clock of its own that only pump() moves - the same pictures at every run */
+static int sim;
+static uint32_t sim_ms;
 static uint32_t tick(void) {
+    if (sim) return sim_ms + skew;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint32_t) (ts.tv_sec * 1000 + ts.tv_nsec / 1000000) + skew;
 }
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void) a; (void) px; lv_display_flush_ready(d); }
 static void req(long s, long d) { printf("-> grid request start=%ld dur=%ld\n", s, d); }
-static void tune(int ch) { printf("-> tune %d\n", ch); }
-static void rec(int ch, double ev) { printf("-> record %d %.0f\n", ch, ev); }
+static void tune(int ch, const char *region) { printf("-> tune %d %s\n", ch, region ? region : "-"); }
+static void rec(int ch, const char *region, double ev) {
+    printf("-> record %d %s %.0f\n", ch, region ? region : "-", ev);
+}
 static void restart(void) { printf("-> restart\n"); }
+/* the regions of a channel: made up from its programmes, some of them regional */
+static cJSON *g_grid;
+static cJSON *regions(int ch, long start, long dur) {
+    static const char *const name[] = {"Wien", "Tirol", "Steiermark"};
+    const cJSON *c, *src = NULL;
+    (void) start;
+    (void) dur;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItem(g_grid, "channels"))
+        if ((int) cJSON_GetObjectItem(c, "id")->valuedouble == ch) src = c;
+    if (!src) return NULL;
+    cJSON *out = cJSON_CreateArray();
+    for (int i = 0; i < 3; i++) {
+        cJSON *r = cJSON_CreateObject(), *b;
+        int k = 0;
+        cJSON_AddNumberToObject(r, "id", ch);
+        cJSON_AddStringToObject(r, "region", name[i]);
+        cJSON_AddBoolToObject(r, "chosen", i == 1);
+        cJSON *bs = cJSON_Duplicate(cJSON_GetObjectItem(src, "broadcasts"), 1);
+        cJSON_ArrayForEach(b, bs) {
+            cJSON_DeleteItemFromObject(b, "regional");
+            if ((k++ + i) % 3 == 0) cJSON_AddBoolToObject(b, "regional", 1);
+        }
+        cJSON_AddItemToObject(r, "broadcasts", bs);
+        cJSON_AddItemToArray(out, r);
+    }
+    printf("-> regions %d\n", ch);
+    return out;
+}
 /* server search: two servers at once (documentation addresses) */
 static void find(void) {
     static const settings_server s[] = {{"Tvheadend \xE2\x80\x93 server (192.0.2.10)", "192.0.2.10", 9981, 9982},
@@ -76,7 +112,8 @@ static void pump(int ms) {
         ui_poll();
         radio_tick();
         lv_timer_handler();
-        usleep(5000);
+        if (sim) sim_ms += 5;
+        else usleep(5000);
     }
 }
 
@@ -141,6 +178,7 @@ static void svc_add(const char *id, const char *name) { printf("make channel of 
 int main(int argc, char **argv) {
     if (argc < 4) return 2;
     prefix = argv[3];
+    sim = getenv("UITEST_SIM") != NULL;
     lv_init();
     lv_tick_set_cb(tick);
     fb = calloc((size_t) W * H, 4);
@@ -152,7 +190,7 @@ int main(int argc, char **argv) {
     ui_res_init(argv[1], NULL);
     radio_init();
     osd_init();
-    epg_actions a = {req, tune, rec};
+    epg_actions a = {req, tune, rec, regions};
     epg_init(&a);
     recdlg_actions ra = {NULL, NULL};
     recdlg_init(&ra);
@@ -179,7 +217,10 @@ int main(int argc, char **argv) {
 
     for (int i = 4; i < argc; i++) {
         const char *s = argv[i];
-        if (!strcmp(s, "open")) {
+        if (!strcmp(s, "oklong")) { /* OK held in the guide: the regions of the channel, or record */
+            printf("oklong -> %d\n", epg_ok_long());
+        } else if (!strcmp(s, "open")) {
+            g_grid = msg;
             epg_open(cur);
             uint32_t t0 = tick();
             epg_on_grid(cJSON_Duplicate(msg, 1));
@@ -205,11 +246,11 @@ int main(int argc, char **argv) {
             cJSON_AddStringToObject(m, "name", cJSON_GetObjectItem(ch, "name")->valuestring);
             cJSON_AddStringToObject(m, "icon", cJSON_GetObjectItem(ch, "icon")->valuestring);
             cJSON_AddItemToObject(m, "broadcasts", cJSON_Duplicate(cJSON_GetObjectItem(ch, "broadcasts"), 1));
-            recdlg_open((int) cJSON_GetObjectItem(ch, "id")->valuedouble, 0);
+            recdlg_open((int) cJSON_GetObjectItem(ch, "id")->valuedouble, NULL, 0);
             recdlg_on_schedule(m);
         } else if (!strcmp(s, "settings")) {
             settings_open();
-        } else if (!strcmp(s, "info")) {
+        } else if (!strncmp(s, "info", 4)) { /* "info"; "infolong": texts of some length (image and logo from $UITEST_IMAGE, $UITEST_LOGO) */
             /* info window with reception rows (example values) */
             info_data d;
             memset(&d, 0, sizeof(d));
@@ -224,6 +265,16 @@ int main(int argc, char **argv) {
             d.next.start = d.now.stop;
             d.next.stop = d.now.stop + 3000;
             snprintf(d.next.title, sizeof(d.next.title), "Wetter");
+            if (!strcmp(s, "infolong")) {
+                snprintf(d.now.title, sizeof(d.now.title), "Universum: Das Meer der Mitte - eine Reise von Gibraltar bis an den Bosporus");
+                snprintf(d.now.subtitle, sizeof(d.now.subtitle), "Dokumentation, A/F 2024, Altersfreigabe: ab 6. Die K\xC3\xBCste und das tiefe Wasser");
+                d.now.text[0] = 0;
+                for (int k = 0; k < 9 && strlen(d.now.text) + 200 < sizeof(d.now.text); k++)
+                    strcat(d.now.text, "Zwischen drei Kontinenten liegt ein Meer, das die Menschen seit Jahrtausenden verbindet und trennt. ");
+                const char *im = getenv("UITEST_IMAGE"), *lo = getenv("UITEST_LOGO");
+                snprintf(d.now.image, sizeof(d.now.image), "%s", im ? im : "");
+                snprintf(d.logo, sizeof(d.logo), "%s", lo ? lo : "");
+            }
             info_open(&d);
             osd_rx r;
             memset(&r, 0, sizeof(r));
@@ -257,6 +308,22 @@ int main(int argc, char **argv) {
         } else if (!strcmp(s, "buffering")) { /* the sign that the picture waits for its buffer */
             osd_buffering(1);
             pump(400);
+        } else if (!strncmp(s, "skin:", 5)) { /* skin:<id> for all screens, skin:<group>=<id> for one group */
+            char g[32];
+            const char *eq = strchr(s + 5, '=');
+            if (eq && (size_t) (eq - s - 5) < sizeof(g)) {
+                memcpy(g, s + 5, (size_t) (eq - s - 5));
+                g[eq - s - 5] = 0;
+                skin_select(g, eq + 1);
+            } else {
+                skin_select(NULL, s + 5);
+            }
+        } else if (!strcmp(s, "number")) {
+            osd_number("21");
+        } else if (!strcmp(s, "tshift")) {
+            osd_tshift("\xE2\x88\x92" "2:31", "Timeshift 20:14");
+        } else if (!strcmp(s, "error")) {
+            osd_message("Keine Verbindung zum TVH-Server", 3000, 1);
         } else if (!strcmp(s, "toast")) {
             osd_message("Englisch (Dolby Digital)", 3000, 0);
         } else if (!strncmp(s, "skip:", 5)) {
@@ -356,7 +423,8 @@ int main(int argc, char **argv) {
                       "Finn Hauge, Terje Gewelt, Olga Konkova, Frank Jakobsen - The Way", tr ? atoi(tr) : 0, &nw, &nx);
             radio_show(1);
         } else if (!strcmp(s, "osd")) {
-            osd_set_channel(210, "Sky Documentaries", "");
+            /* UITEST_LOGO: the URL of a logo (http://127.0.0.1:.../x.png from a server of yours) */
+            osd_set_channel(210, "Sky Documentaries", getenv("UITEST_LOGO") ? getenv("UITEST_LOGO") : "");
             epg_entry nw, nx;
             memset(&nw, 0, sizeof(nw));
             memset(&nx, 0, sizeof(nx));
@@ -406,6 +474,12 @@ int main(int argc, char **argv) {
         } else if (!strcmp(s, "shot")) {
             pump(1500);
             shot();
+        } else if (!strncmp(s, "wait:", 5)) { /* wait:<ms>, then "snap": a picture in the middle of a transition */
+            pump(atoi(s + 5));
+        } else if (!strcmp(s, "snap")) {
+            shot();
+        } else if (!strcmp(s, "hide")) {
+            osd_hide();
         } else {
             uint32_t t0 = tick();
             int k = keyval(s);

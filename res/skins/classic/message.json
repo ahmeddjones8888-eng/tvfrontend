@@ -1,0 +1,6 @@
+{
+  "type": "box", "style": "message", "style_if": {"error": "message_error"}, "align": "top_mid", "y": 40,
+  "children": [
+    {"type": "label", "style": "message_text", "text": "{text}"}
+  ]
+}

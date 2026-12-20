@@ -1,0 +1,7 @@
+{
+  "type": "box", "style": "busy_disc", "w": 120, "h": 120, "align": "center",
+  "children": [
+    {"type": "spinner", "style": "busy_ring", "indicator": "busy_ring_ind", "w": 76, "h": 76, "align": "center",
+     "ms": 1100, "arc": 240}
+  ]
+}

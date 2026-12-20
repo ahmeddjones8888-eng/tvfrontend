@@ -5,19 +5,19 @@
 #include "keys.h"
 #include "log.h"
 #include "prefs.h"
+#include "skin.h"
 #include "ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define OPA(f) ((lv_opa_t) ((f) * 255 + 0.5))
-#define HDR_H 100
-#define FOOT_H 70
-#define ROW_H 56
-#define LIST_X 160
-#define LIST_W 1600
-#define MAX_ITEMS 32
+/* The skin draws the page (layout "settings"). Values: note, foot, section (the one of the selection), edit (the
+ * keyboard is open), edit.title, edit.text; list "rows" of the kinds "header" (label), "item" (label, value, sel,
+ * changed, dim, choice: left/right change it) and "action" (label, sel); list "sections": label, cur; list "keyrows"
+ * (kinds "keys", "wide") with a list "keys" in each (kind "key"): label, sel. The box with the id "osk" is the
+ * keyboard: a row being edited is kept above it. */
+#define MAX_ITEMS 48
 
 typedef enum { T_HEADER, T_CHOICE, T_TEXT, T_NUMBER, T_PASSWORD, T_FIND, T_SAVE, T_CANCEL } item_type;
 
@@ -31,13 +31,13 @@ typedef struct {
     int need_value;    /* empty value: back to the default */
     int native;        /* T_CHOICE labels are not translated (language names) */
     char value[256], orig[256];
-    lv_obj_t *row, *l_label, *l_value;
 } item;
 
 static settings_actions act;
 static item items[MAX_ITEMS];
 static int nitems, sel;
-static lv_obj_t *root, *list, *foot, *note;
+static skin_view *vs;
+static int vis;
 
 /* server search: servers found (-1 = not searched yet), the one in the
  * fields; apply_pending: found before the page opened */
@@ -48,7 +48,6 @@ static int nservers = -1, srv_sel, searching, apply_pending;
 static char egress_orig[256]; /* hbbtv.egress as stored: rules, direct or proxy URL */
 
 /* on-screen keyboard */
-static lv_obj_t *osk, *osk_title, *osk_field, *osk_keys[6][10];
 static int editing = -1, kr, kc, shift;
 static char ebuf[256];
 static const char *const KB[6][10] = {
@@ -63,6 +62,17 @@ static const char *const KB[6][10] = {
 /* languages: automatic + what res/lang has (i18n_languages) */
 #define MAX_LANGS 16
 static const char *lang_v[MAX_LANGS + 1], *lang_l[MAX_LANGS + 1];
+/* skins: what res/skins has; for a group of screens also "as the others" */
+#define MAX_SKIN_OPTS 17
+static const char *skin_v[MAX_SKIN_OPTS], *skin_l[MAX_SKIN_OPTS], *gskin_v[MAX_SKIN_OPTS], *gskin_l[MAX_SKIN_OPTS];
+#define SKIN_KEY "ui.skin"
+/* a choice for each group of screens (skin_group) */
+static const struct {
+    const char *key, *label;
+} SKIN_GROUPS[] = {{"ui.skin.banner", N_("Banner")},           {"ui.skin.guide", N_("Channel list and guide")},
+                   {"ui.skin.list", N_("Service list")},       {"ui.skin.info", N_("Programme information")},
+                   {"ui.skin.radio", N_("Radio")},             {"ui.skin.recordings", N_("Recordings")},
+                   {"ui.skin.menu", N_("Settings and menus")}};
 static const char *const EG_V[] = {"rules", "direct", "proxy"};
 static const char *const KL_V[] = {"classic", "hbbtv"};
 /* screen protection: minutes, "off" first (only that label is translated) */
@@ -85,17 +95,6 @@ static const char *const UA_V[] = {"auto", "webos6", "lg2024"};
 static const char *const UA_L[] = {N_("This TV"), N_("LG 2021 (webOS 6)"), N_("LG from 2024")};
 
 #define EGRESS_PROXY "hbbtv.egress_proxy" /* pseudo key: fixed proxy of the egress choice */
-
-static lv_obj_t *lbl(lv_obj_t *p, int px, int bold, uint32_t color, lv_opa_t opa) {
-    lv_obj_t *l = ui_label(p, px, bold, color);
-    if (opa != LV_OPA_COVER) lv_obj_set_style_text_opa(l, opa, 0);
-    return l;
-}
-
-static void show(lv_obj_t *o, int on) {
-    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-}
 
 /* ---------------- values ---------------- */
 
@@ -141,10 +140,26 @@ static void build_items(void) {
     it = add_choice("ui.lang", N_("Language"), lang_v, lang_l, nl);
     if (it) it->native = 1;
     add_choice("keys.layout", N_("Key layout"), KL_V, KL_L, 2);
+    int ns = skin_count() < MAX_SKIN_OPTS - 1 ? skin_count() : MAX_SKIN_OPTS - 1;
+    gskin_v[0] = "auto";
+    gskin_l[0] = N_("As the others");
+    for (int i = 0; i < ns; i++) {
+        skin_v[i] = gskin_v[i + 1] = skin_id(i);
+        skin_l[i] = gskin_l[i + 1] = skin_name(i);
+    }
     it = add_choice("ui.saver_dim", N_("Screen protection: dim after"), SD_V, SD_L, 6);
     if (it) it->native = 1;
     it = add_choice("ui.saver_dark", N_("Screen protection: panel off after"), SK_V, SK_L, 16);
     if (it) it->native = 1;
+    if (ns > 1) {
+        add(T_HEADER, NULL, N_("Skin"));
+        it = add_choice(SKIN_KEY, N_("All screens"), skin_v, skin_l, ns);
+        if (it) it->native = 1;
+        for (size_t i = 0; i < sizeof(SKIN_GROUPS) / sizeof(SKIN_GROUPS[0]); i++) {
+            it = add_choice(SKIN_GROUPS[i].key, SKIN_GROUPS[i].label, gskin_v, gskin_l, ns + 1);
+            if (it) it->native = 1;
+        }
+    }
     add(T_HEADER, NULL, N_("TVheadend"));
     if (act.find) add(T_FIND, FIND_KEY, N_("Search for servers"));
     it = add(T_TEXT, "tvh.host", N_("Server address"));
@@ -269,64 +284,47 @@ static int egress_is_proxy(void) {
 
 /* ---------------- list ---------------- */
 
+/* the fields of a row that change; the first item is shown with the header above it */
 static void render(void) {
+    int section = -1, n = -1, first = 1;
     for (int i = 0; i < nitems; i++) {
         item *t = &items[i];
-        if (!t->row) continue;
-        lv_label_set_text(t->l_label, _(t->label));
-        if (t->l_value) {
-            char v[300];
-            value_text(t, v, sizeof(v));
-            /* changed (not saved yet): yellow */
-            int changed = strcmp(t->value, t->orig) != 0;
-            lv_label_set_text(t->l_value, v);
-            lv_obj_set_style_text_color(t->l_value, lv_color_hex(changed ? UI_YELLOW : UI_TEXT), 0);
-            int dim = t->key && !strcmp(t->key, EGRESS_PROXY) && !egress_is_proxy();
-            lv_obj_set_style_text_opa(t->l_value, dim ? OPA(0.35) : LV_OPA_COVER, 0);
+        if (t->type == T_HEADER) {
+            n += t->label[0] != 0;
+            continue;
         }
-        int on = i == sel;
-        lv_obj_set_style_bg_opa(t->row, on ? OPA(0.25) : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_outline_width(t->row, on ? 2 : 0, 0);
+        if (i < sel) first = 0;
+        if (i == sel) section = n;
+        skin_item_int(vs, "rows", i, "sel", i == sel);
+        if (t->type == T_SAVE || t->type == T_CANCEL) continue;
+        char v[300];
+        value_text(t, v, sizeof(v));
+        skin_item_str(vs, "rows", i, "value", v);
+        skin_item_int(vs, "rows", i, "changed", strcmp(t->value, t->orig) != 0); /* not saved yet */
+        skin_item_int(vs, "rows", i, "dim", t->key && !strcmp(t->key, EGRESS_PROXY) && !egress_is_proxy());
     }
-    if (selectable(sel) && items[sel].row) {
-        /* first item: also show the header above it */
-        int first = 1;
-        for (int i = 0; i < sel; i++)
-            if (selectable(i)) first = 0;
-        if (first) lv_obj_scroll_to_y(list, 0, LV_ANIM_OFF);
-        else lv_obj_scroll_to_view(items[sel].row, LV_ANIM_OFF);
-    }
-    lv_label_set_text(foot, editing >= 0 ? _("Arrows choose a key  \xC2\xB7  OK type  \xC2\xB7  Digits direct  \xC2\xB7  Back cancel")
-                                         : _("Up/down select  \xC2\xB7  OK or left/right change  \xC2\xB7  Back close"));
+    for (int i = 0; i <= n; i++) skin_item_int(vs, "sections", i, "cur", i == section);
+    if (selectable(sel) && editing < 0) skin_item_show(vs, "rows", first ? 0 : sel);
+    skin_str(vs, "foot",
+             editing >= 0 ? _("Arrows choose a key  \xC2\xB7  OK type  \xC2\xB7  Digits direct  \xC2\xB7  Back cancel")
+                          : _("Up/down select  \xC2\xB7  OK or left/right change  \xC2\xB7  Back close"));
 }
 
 static void build_rows(void) {
-    lv_obj_clean(list);
+    skin_list_begin(vs, "rows");
     for (int i = 0; i < nitems; i++) {
         item *t = &items[i];
-        t->row = ui_box(list, UI_BLUE, LV_OPA_TRANSP, 6);
-        lv_obj_set_size(t->row, LIST_W, t->type == T_HEADER ? ROW_H - 6 : ROW_H);
-        lv_obj_set_style_outline_color(t->row, lv_color_hex(UI_BLUE), 0);
-        lv_obj_set_style_outline_pad(t->row, -2, 0);
-        lv_obj_remove_flag(t->row, LV_OBJ_FLAG_SCROLLABLE);
-        if (t->type == T_HEADER) {
-            t->l_label = lbl(t->row, 22, 1, UI_HINT_BLUE, LV_OPA_COVER);
-            lv_obj_align(t->l_label, LV_ALIGN_BOTTOM_LEFT, 16, -4);
-            t->l_value = NULL;
-            continue;
-        }
         int action = t->type == T_SAVE || t->type == T_CANCEL;
-        t->l_label = lbl(t->row, 26, action, action ? UI_TEXT : UI_DIM, LV_OPA_COVER);
-        lv_obj_align(t->l_label, LV_ALIGN_LEFT_MID, 24, 0);
-        if (action) {
-            t->l_value = NULL;
-            continue;
-        }
-        t->l_value = lbl(t->row, 26, 0, UI_TEXT, LV_OPA_COVER);
-        lv_obj_set_width(t->l_value, LIST_W - 560);
-        ui_label_dots(t->l_value);
-        lv_obj_align(t->l_value, LV_ALIGN_LEFT_MID, 520, 0);
+        int k = skin_list_add(vs, "rows", t->type == T_HEADER ? "header" : action ? "action" : "item");
+        skin_item_str(vs, "rows", k, "label", _(t->label));
+        skin_item_int(vs, "rows", k, "choice", t->type == T_CHOICE);
     }
+    skin_list_end(vs, "rows");
+    skin_list_begin(vs, "sections");
+    for (int i = 0; i < nitems; i++)
+        if (items[i].type == T_HEADER && items[i].label[0])
+            skin_item_str(vs, "sections", skin_list_add(vs, "sections", "section"), "label", _(items[i].label));
+    skin_list_end(vs, "sections");
 }
 
 /* ---------------- keyboard ---------------- */
@@ -357,30 +355,55 @@ static const char *key_text(int r, int c) {
     return k;
 }
 
+/* the keys: their rows once, then what is on them and which is chosen */
 static void osk_render(void) {
     item *t = editing >= 0 ? &items[editing] : NULL;
     if (!t) return;
-    lv_label_set_text(osk_title, _(t->label));
+    skin_str(vs, "edit.title", _(t->label));
     if (t->type == T_PASSWORD) {
         /* hidden, only the last character to check the input */
         char m[300];
         size_t o = 0, l = strlen(ebuf);
         for (size_t i = 0; i + 1 < l && o + 4 < sizeof(m); i++) o += (size_t) snprintf(m + o, sizeof(m) - o, "\xE2\x80\xA2");
         snprintf(m + o, sizeof(m) - o, "%s|", l ? ebuf + l - 1 : "");
-        lv_label_set_text(osk_field, m);
+        skin_str(vs, "edit.text", m);
     } else {
-        lv_label_set_text_fmt(osk_field, "%s|", ebuf);
+        skin_fmt(vs, "edit.text", "%s|", ebuf);
     }
-    for (int r = 0; r < 6; r++)
-        for (int c = 0; c < 10; c++) {
-            lv_obj_t *b = osk_keys[r][c];
-            if (!b) continue;
-            lv_obj_t *l = lv_obj_get_child(b, 0);
-            lv_label_set_text(l, key_text(r, c));
-            int on = r == kr && c == kc;
-            lv_obj_set_style_bg_color(b, lv_color_hex(on ? UI_BLUE : 0xFFFFFF), 0);
-            lv_obj_set_style_bg_opa(b, on ? LV_OPA_COVER : OPA(0.08), 0);
+    static int made;
+    if (!made) {
+        skin_list_begin(vs, "keyrows");
+        for (int r = 0; r < 6; r++) skin_list_add(vs, "keyrows", r == 5 ? "wide" : "keys");
+        skin_list_end(vs, "keyrows");
+    }
+    for (int r = 0; r < 6; r++) {
+        char key[32];
+        snprintf(key, sizeof(key), "keyrows.%d.keys", r);
+        if (!made) {
+            skin_list_begin(vs, key);
+            for (int c = 0; c < krow_len(r); c++) skin_list_add(vs, key, "key");
+            skin_list_end(vs, key);
         }
+        for (int c = 0; c < krow_len(r); c++) {
+            skin_item_str(vs, key, c, "label", key_text(r, c));
+            skin_item_int(vs, key, c, "sel", r == kr && c == kc);
+        }
+    }
+    made = 1;
+}
+
+/* move the row above the keyboard */
+static void edit_place(void) {
+    lv_obj_t *row = skin_item_obj(vs, "rows", editing, NULL), *osk = skin_obj(vs, "osk");
+    if (!row || !osk) return;
+    lv_obj_update_layout(skin_root(vs));
+    lv_area_t ra, oa;
+    lv_obj_get_coords(row, &ra);
+    lv_obj_get_coords(osk, &oa);
+    lv_obj_t *list = lv_obj_get_parent(row);
+    /* (a keyboard beside the list hides nothing) */
+    if (ra.y2 > oa.y1 - 12 && ra.x2 > oa.x1 && ra.x1 < oa.x2)
+        lv_obj_scroll_to_y(list, lv_obj_get_scroll_y(list) + (ra.y2 - (oa.y1 - 12)), LV_ANIM_OFF);
 }
 
 static void edit_start(int i) {
@@ -389,15 +412,9 @@ static void edit_start(int i) {
     kr = items[i].type == T_NUMBER ? 0 : 1;
     kc = 0;
     shift = 0;
-    show(osk, 1);
-    lv_obj_move_foreground(osk);
-    /* move the row above the keyboard */
-    lv_obj_update_layout(root);
-    lv_area_t ra, oa;
-    lv_obj_get_coords(items[i].row, &ra);
-    lv_obj_get_coords(osk, &oa);
-    if (ra.y2 > oa.y1 - 12) lv_obj_scroll_to_y(list, lv_obj_get_scroll_y(list) + (ra.y2 - (oa.y1 - 12)), LV_ANIM_OFF);
     osk_render();
+    skin_int(vs, "edit", 1);
+    edit_place();
     render();
 }
 
@@ -413,9 +430,10 @@ static void edit_end(int keep) {
                 if (items[i].type == T_CHOICE && !strcmp(items[i].key, "hbbtv.egress"))
                     snprintf(items[i].value, sizeof(items[i].value), "proxy");
     }
+    lv_obj_t *row = skin_item_obj(vs, "rows", editing, NULL);
     editing = -1;
-    show(osk, 0);
-    lv_obj_readjust_scroll(list, LV_ANIM_OFF);
+    skin_int(vs, "edit", 0);
+    if (row) lv_obj_readjust_scroll(lv_obj_get_parent(row), LV_ANIM_OFF);
     render();
 }
 
@@ -444,38 +462,6 @@ static void press_key(int r, int c) {
         type_char(key_text(r, c));
     }
     osk_render();
-}
-
-static void build_osk(void) {
-    osk = ui_box(root, 0x141414, LV_OPA_COVER, 10);
-    lv_obj_set_size(osk, 1180, 560);
-    lv_obj_align(osk, LV_ALIGN_BOTTOM_MID, 0, -FOOT_H); /* down to the end of the list */
-    lv_obj_remove_flag(osk, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_border_width(osk, 1, 0);
-    lv_obj_set_style_border_color(osk, lv_color_hex(UI_BLUE), 0);
-    osk_title = lbl(osk, 22, 1, UI_HINT_BLUE, LV_OPA_COVER);
-    lv_obj_set_pos(osk_title, 30, 18);
-    lv_obj_t *fb = ui_box(osk, 0xFFFFFF, OPA(0.06), 6);
-    lv_obj_set_pos(fb, 30, 54);
-    lv_obj_set_size(fb, 1120, 60);
-    osk_field = lbl(fb, 28, 0, UI_TEXT, LV_OPA_COVER);
-    lv_obj_set_width(osk_field, 1090);
-    lv_label_set_long_mode(osk_field, LV_LABEL_LONG_MODE_CLIP);
-    lv_obj_align(osk_field, LV_ALIGN_LEFT_MID, 14, 0);
-    for (int r = 0; r < 6; r++) {
-        int n = krow_len(r), kw = r == 5 ? 216 : 104, gap = 8;
-        int x0 = (1180 - (n * kw + (n - 1) * gap)) / 2;
-        for (int c = 0; c < n; c++) {
-            lv_obj_t *b = ui_box(osk, 0xFFFFFF, OPA(0.08), 6);
-            lv_obj_set_pos(b, x0 + c * (kw + gap), 136 + r * 68);
-            lv_obj_set_size(b, kw, 60);
-            lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_t *l = lbl(b, 26, 0, UI_TEXT, LV_OPA_COVER);
-            lv_obj_center(l);
-            osk_keys[r][c] = b;
-        }
-    }
-    show(osk, 0);
 }
 
 static int osk_key(int key) {
@@ -515,8 +501,29 @@ static void cycle(item *t, int dir) {
     snprintf(t->value, sizeof(t->value), "%s", t->vals[k]);
 }
 
+/* the skins chosen (the settings stored, else "classic" and no choice of a group) take effect */
+void settings_skins_apply(void) {
+    const cJSON *v = prefs_get(SKIN_KEY);
+    skin_select(NULL, cJSON_IsString(v) ? v->valuestring : "classic");
+    for (int g = 0; skin_group(g); g++) {
+        char key[64];
+        snprintf(key, sizeof(key), SKIN_KEY ".%s", skin_group(g));
+        v = prefs_get(key);
+        skin_select(skin_group(g), cJSON_IsString(v) && strcmp(v->valuestring, "auto") ? v->valuestring : "");
+    }
+}
+
+/* the skins as they are chosen on the page: to be seen before they are saved */
+static void skins_preview(void) {
+    for (int i = 0; i < nitems; i++)
+        if (items[i].key && !strcmp(items[i].key, SKIN_KEY)) skin_select(NULL, items[i].value);
+    for (int i = 0; i < nitems; i++)
+        if (items[i].key && !strncmp(items[i].key, SKIN_KEY ".", sizeof(SKIN_KEY)))
+            skin_select(items[i].key + sizeof(SKIN_KEY), strcmp(items[i].value, "auto") ? items[i].value : "");
+}
+
 static void save(void) {
-    int n = 0;
+    int n = 0, other = 0; /* changed; of them not a skin */
     const char *fixed = "";
     for (int i = 0; i < nitems; i++)
         if (items[i].key && !strcmp(items[i].key, EGRESS_PROXY)) fixed = items[i].value;
@@ -529,11 +536,13 @@ static void save(void) {
             if (v[0] && strcmp(v, egress_orig[0] ? egress_orig : "rules")) {
                 prefs_set("hbbtv.egress", cJSON_CreateString(v));
                 n++;
+                other++;
             }
             continue;
         }
         if (!strcmp(t->value, t->orig)) continue;
         n++;
+        if (strncmp(t->key, SKIN_KEY, sizeof(SKIN_KEY) - 1)) other++;
         switch (t->type) {
         case T_NUMBER: {
             int v = atoi(t->value);
@@ -547,14 +556,17 @@ static void save(void) {
         }
     }
     mt_log("[settings] saved, %d changed", n);
-    settings_close();
-    if (n && act.restart) act.restart();
+    settings_close(); /* (a skin takes effect as TVF runs) */
+    if (other && act.restart) act.restart();
 }
 
 static void activate(int dir) {
     item *t = &items[sel];
     switch (t->type) {
-    case T_CHOICE: cycle(t, dir ? dir : 1); break;
+    case T_CHOICE:
+        cycle(t, dir ? dir : 1);
+        if (!strncmp(t->key, SKIN_KEY, sizeof(SKIN_KEY) - 1)) skins_preview();
+        break;
     case T_TEXT:
     case T_NUMBER:
     case T_PASSWORD:
@@ -591,32 +603,17 @@ static void move(int d) {
 
 /* ---------------- public ---------------- */
 
+/* built anew (another skin): the selection into view again */
+static void built(skin_view *v, void *user) {
+    (void) user;
+    if (!vs || !vis) return;
+    if (editing >= 0) edit_place();
+    else if (selectable(sel)) skin_item_show(v, "rows", sel > 1 ? sel : 0);
+}
+
 void settings_init(const settings_actions *a) {
     act = *a;
-    root = ui_box(lv_screen_active(), 0x000000, OPA(0.95), 0);
-    lv_obj_set_size(root, 1920, 1080);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *t = lbl(root, 34, 1, UI_BLUE, LV_OPA_COVER);
-    lv_label_set_text(t, _("Settings"));
-    lv_obj_set_pos(t, LIST_X, (HDR_H - lv_font_get_line_height(ui_font(34, 1))) / 2);
-    list = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(list, LIST_X, HDR_H);
-    lv_obj_set_size(list, LIST_W, 1080 - HDR_H - FOOT_H);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, 2, 0);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
-    foot = lbl(root, 20, 0, UI_TEXT, OPA(0.55));
-    lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -24);
-    /* why the page opened by itself (no server, login refused) */
-    note = lbl(root, 24, 0, UI_YELLOW, LV_OPA_COVER);
-    lv_obj_set_width(note, LIST_W - 420);
-    lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_RIGHT, 0);
-    ui_label_dots(note);
-    lv_obj_align(note, LV_ALIGN_TOP_RIGHT, -LIST_X, (HDR_H - lv_font_get_line_height(ui_font(24, 0))) / 2);
-    build_osk();
-    show(root, 0);
+    vs = skin_view_new("settings", lv_screen_active(), built, NULL);
 }
 
 void settings_open(void) { settings_open_at(NULL, NULL); }
@@ -630,15 +627,15 @@ void settings_open_at(const char *key, const char *text) {
     else if (!apply_pending) nservers = -1;
     apply_pending = 0;
     sel = 0;
+    editing = -1;
     move(1);
     for (int i = 0; key && i < nitems; i++)
         if (items[i].key && !strcmp(items[i].key, key) && selectable(i)) sel = i;
-    editing = -1;
-    show(osk, 0);
-    lv_label_set_text(note, text ? text : "");
-    show(note, text && *text);
-    show(root, 1);
-    lv_obj_move_foreground(root);
+    skin_int(vs, "edit", 0);
+    skin_str(vs, "note", text ? text : ""); /* why the page opened by itself (no server, login refused) */
+    vis = 1;
+    skin_show(vs, 1);
+    skin_front(vs);
     render();
     mt_log("[settings] open%s%s", key ? " at " : "", key ? key : "");
 }
@@ -661,12 +658,14 @@ void settings_servers(const settings_server *s, int n) {
 void settings_close(void) {
     if (!settings_visible()) return;
     editing = -1;
-    show(osk, 0);
-    show(root, 0);
+    vis = 0;
+    skin_int(vs, "edit", 0);
+    skin_show(vs, 0);
+    settings_skins_apply(); /* what was only looked at goes again */
     mt_log("[settings] closed");
 }
 
-int settings_visible(void) { return !lv_obj_has_flag(root, LV_OBJ_FLAG_HIDDEN); }
+int settings_visible(void) { return vis; }
 
 int settings_key(int key) {
     if (!settings_visible()) return 0;
@@ -687,26 +686,25 @@ int settings_key(int key) {
 int settings_pointer(int ev, int x, int y) {
     if (!settings_visible()) return 0;
     if (editing >= 0) {
-        for (int r = 0; r < 6; r++)
-            for (int c = 0; c < 10; c++)
-                if (osk_keys[r][c] && ui_hit(osk_keys[r][c], x, y)) {
-                    kr = r;
-                    kc = c;
-                    if (ev == PTR_UP) press_key(r, c);
-                    else osk_render();
-                    return 1;
-                }
-        return 1;
-    }
-    for (int i = 0; i < nitems; i++) {
-        if (!selectable(i) || !items[i].row || !ui_hit(items[i].row, x, y)) continue;
-        if (sel != i) {
-            sel = i;
-            render();
+        int r = skin_item_at(vs, "keyrows", x, y);
+        char key[32];
+        snprintf(key, sizeof(key), "keyrows.%d.keys", r);
+        int c = r >= 0 ? skin_item_at(vs, key, x, y) : -1;
+        if (c >= 0) {
+            kr = r;
+            kc = c;
+            if (ev == PTR_UP) press_key(r, c);
+            else osk_render();
         }
-        if (ev == PTR_UP) activate(0);
         return 1;
     }
+    int i = skin_item_at(vs, "rows", x, y);
+    if (!selectable(i)) return 1;
+    if (sel != i) {
+        sel = i;
+        render();
+    }
+    if (ev == PTR_UP) activate(0);
     return 1;
 }
 

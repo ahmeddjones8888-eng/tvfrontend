@@ -27,6 +27,8 @@ typedef struct {
     int http_port, htsp_port;
 } settings_server;
 
+/* the skins of the settings stored take effect (at the start, and when the page closes: it shows a choice at once) */
+void settings_skins_apply(void);
 void settings_init(const settings_actions *a);
 
 void settings_open(void);

@@ -5,6 +5,7 @@
 #include "choice.h"
 #include "keys.h"
 #include "log.h"
+#include "skin.h"
 #include "ui.h"
 
 #include <stdio.h>
@@ -12,12 +13,11 @@
 #include <string.h>
 #include <time.h>
 
-#define OPA(f) ((lv_opa_t) ((f) * 255 + 0.5))
-#define PAGE 9
-#define ROW_H 100
-#define HDR_H 70
-#define FOOT_H 50
-#define LIST_W 1100
+/* The skin draws the list (layout "recordings", param "rows": rows of a page). Values: folder (the one that is open),
+ * pos, num, count, empty (what stands there instead of a list), loading; detail, icon, title, sub, meta, meta2, tech,
+ * status, desc, progress (of 1000, "" = none) of the selected row; list "rows" of the kind "row": sel, title, sub,
+ * icon, badge (how many are in it), timers (the folder of what is scheduled), live, watched, progress. */
+#define MAX_PAGE 16
 
 enum { R_REC, R_FOLDER, R_TIMERS, R_TIMER };
 
@@ -29,11 +29,6 @@ typedef struct {
     int nitems;
 } row_t;
 
-typedef struct {
-    lv_obj_t *obj, *icon, *badge, *badge_l, *title, *sub, *bar, *check, *live;
-    char icon_url[512];
-} row_ui;
-
 static recbrowser_actions act;
 static cJSON *recs, *timers;
 static int have_recs;
@@ -43,10 +38,8 @@ static char folder[256]; /* "" = top level */
 static int in_folder, in_timers;
 static char root_key[300], focus[64];
 
-static lv_obj_t *root, *h_folder, *h_pos, *empty, *detail;
-static lv_obj_t *d_icon, *d_title, *d_sub, *d_meta, *d_meta2, *d_tech, *d_status, *d_desc;
-static char d_icon_url[512];
-static row_ui ui[PAGE];
+static skin_view *vb;
+static int page = 9;
 
 /* options of the open selection */
 static const char *opt_action[4];
@@ -138,8 +131,8 @@ static row_t *add_row(int *cap) {
 
 static void ensure_visible(void) {
     if (sel < scroll) scroll = sel;
-    if (sel >= scroll + PAGE) scroll = sel - PAGE + 1;
-    int max = nrows - PAGE > 0 ? nrows - PAGE : 0;
+    if (sel >= scroll + page) scroll = sel - page + 1;
+    int max = nrows - page > 0 ? nrows - page : 0;
     if (scroll > max) scroll = max;
     if (scroll < 0) scroll = 0;
 }
@@ -258,220 +251,47 @@ static void rebuild(void) {
     ensure_visible();
 }
 
-/* ---------------- Building the objects ---------------- */
-
-static lv_obj_t *lbl(lv_obj_t *p, int px, int bold, uint32_t color, lv_opa_t opa) {
-    lv_obj_t *l = ui_label(p, px, bold, color);
-    if (opa != LV_OPA_COVER) lv_obj_set_style_text_opa(l, opa, 0);
-    return l;
-}
-
-void recbrowser_init(const recbrowser_actions *a) {
-    act = *a;
-    root = ui_box(lv_screen_active(), 0x000000, OPA(0.95), 0);
-    lv_obj_set_size(root, 1920, 1080);
-
-    /* header */
-    lv_obj_t *t = lbl(root, 28, 1, UI_BLUE, LV_OPA_COVER);
-    lv_label_set_text(t, _("Recordings"));
-    lv_obj_set_pos(t, 40, (HDR_H - lv_font_get_line_height(ui_font(28, 1))) / 2);
-    h_folder = lbl(root, 28, 0, UI_TEXT, LV_OPA_COVER);
-    lv_obj_set_width(h_folder, 1300);
-    ui_label_dots(h_folder);
-    lv_obj_set_pos(h_folder, 230, (HDR_H - lv_font_get_line_height(ui_font(28, 0))) / 2);
-    h_pos = lbl(root, 22, 0, UI_TEXT, OPA(0.5));
-    lv_obj_align(h_pos, LV_ALIGN_TOP_RIGHT, -40, (HDR_H - lv_font_get_line_height(ui_font(22, 0))) / 2);
-    lv_obj_t *l = ui_box(root, 0xFFFFFF, OPA(0.15), 0);
-    lv_obj_set_pos(l, 0, HDR_H - 1);
-    lv_obj_set_size(l, 1920, 1);
-
-    /* list */
-    for (int i = 0; i < PAGE; i++) {
-        row_ui *u = &ui[i];
-        u->obj = ui_box(root, UI_BLUE, LV_OPA_TRANSP, 0);
-        lv_obj_set_pos(u->obj, 0, HDR_H + 12 + i * ROW_H);
-        lv_obj_set_size(u->obj, LIST_W, ROW_H);
-        lv_obj_set_style_outline_color(u->obj, lv_color_hex(UI_BLUE), 0);
-        lv_obj_set_style_outline_pad(u->obj, -2, 0);
-        lv_obj_t *line = ui_box(u->obj, 0xFFFFFF, OPA(0.04), 0);
-        lv_obj_set_pos(line, 0, ROW_H - 1);
-        lv_obj_set_size(line, LIST_W, 1);
-
-        u->icon = lv_image_create(u->obj);
-        lv_obj_set_size(u->icon, 90, 54);
-        lv_obj_align(u->icon, LV_ALIGN_LEFT_MID, 40, 0);
-        lv_image_set_inner_align(u->icon, LV_IMAGE_ALIGN_CONTAIN);
-        u->badge = ui_box(u->obj, 0xFFFFFF, OPA(0.1), 6);
-        lv_obj_set_size(u->badge, 90, 54);
-        lv_obj_align(u->badge, LV_ALIGN_LEFT_MID, 40, 0);
-        u->badge_l = lbl(u->badge, 26, 1, UI_TEXT, LV_OPA_COVER);
-        lv_obj_center(u->badge_l);
-
-        int tx = 40 + 90 + 22, tw = LIST_W - tx - 22 - 130 - 28;
-        u->title = lbl(u->obj, 28, 0, UI_TEXT, LV_OPA_COVER);
-        lv_obj_set_width(u->title, tw);
-        ui_label_dots(u->title);
-        lv_obj_set_pos(u->title, tx, 14);
-        u->sub = lbl(u->obj, 20, 0, UI_TEXT, OPA(0.55));
-        lv_obj_set_width(u->sub, tw);
-        ui_label_dots(u->sub);
-        lv_obj_set_pos(u->sub, tx, 14 + lv_font_get_line_height(ui_font(28, 0)) + 4);
-
-        u->bar = lv_bar_create(u->obj);
-        lv_obj_set_size(u->bar, 120, 6);
-        lv_obj_align(u->bar, LV_ALIGN_RIGHT_MID, -28, 0);
-        lv_bar_set_range(u->bar, 0, 1000);
-        lv_obj_set_style_bg_color(u->bar, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(u->bar, OPA(0.15), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(u->bar, lv_color_hex(UI_BLUE), LV_PART_INDICATOR);
-        lv_obj_set_style_radius(u->bar, 3, LV_PART_MAIN);
-        lv_obj_set_style_radius(u->bar, 0, LV_PART_INDICATOR);
-        u->check = lv_label_create(u->obj);
-        lv_obj_set_style_text_font(u->check, &lv_font_montserrat_22, 0);
-        lv_obj_set_style_text_color(u->check, lv_color_hex(UI_GREEN), 0);
-        lv_label_set_text(u->check, LV_SYMBOL_OK);
-        lv_obj_align(u->check, LV_ALIGN_RIGHT_MID, -40, 0);
-        u->live = ui_box(u->obj, UI_RED, LV_OPA_COVER, 3);
-        lv_obj_set_size(u->live, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(u->live, 10, 0);
-        lv_obj_set_style_pad_ver(u->live, 2, 0);
-        lv_obj_t *lt = lbl(u->live, 18, 1, 0xFFFFFF, LV_OPA_COVER);
-        lv_obj_set_style_text_letter_space(lt, 1, 0);
-        lv_label_set_text(lt, "REC");
-        lv_obj_align(u->live, LV_ALIGN_RIGHT_MID, -28, 0);
-    }
-    empty = lbl(root, 30, 0, UI_TEXT, OPA(0.5));
-    lv_obj_set_pos(empty, 40, HDR_H + 60);
-
-    /* details on the right */
-    detail = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(detail, LIST_W, HDR_H);
-    lv_obj_set_size(detail, 1920 - LIST_W, 1080 - HDR_H - FOOT_H);
-    lv_obj_set_style_border_side(detail, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(detail, 1, 0);
-    lv_obj_set_style_border_color(detail, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(detail, OPA(0.1), 0);
-    lv_obj_set_style_pad_hor(detail, 50, 0);
-    lv_obj_set_style_pad_ver(detail, 40, 0);
-    lv_obj_set_flex_flow(detail, LV_FLEX_FLOW_COLUMN);
-    int dw = 1920 - LIST_W - 100;
-    d_icon = lv_image_create(detail);
-    lv_obj_set_size(d_icon, 160, 96);
-    lv_image_set_inner_align(d_icon, LV_IMAGE_ALIGN_CONTAIN);
-    lv_obj_set_style_margin_bottom(d_icon, 24, 0);
-    d_title = lbl(detail, 36, 1, UI_TEXT, LV_OPA_COVER);
-    lv_obj_set_width(d_title, dw);
-    lv_obj_set_style_margin_bottom(d_title, 8, 0);
-    d_sub = lbl(detail, 26, 0, UI_TEXT, OPA(0.8));
-    lv_obj_set_width(d_sub, dw);
-    lv_obj_set_style_margin_bottom(d_sub, 16, 0);
-    d_meta = lbl(detail, 22, 0, UI_TEXT, OPA(0.6));
-    lv_obj_set_width(d_meta, dw);
-    lv_obj_set_style_margin_bottom(d_meta, 6, 0);
-    d_meta2 = lbl(detail, 22, 0, UI_TEXT, OPA(0.6));
-    lv_obj_set_width(d_meta2, dw);
-    lv_obj_set_style_margin_bottom(d_meta2, 6, 0);
-    d_tech = lbl(detail, 22, 0, UI_TEXT, OPA(0.4));
-    lv_obj_set_width(d_tech, dw);
-    d_status = lbl(detail, 22, 0, UI_BLUE, LV_OPA_COVER);
-    lv_obj_set_width(d_status, dw);
-    lv_obj_set_style_margin_top(d_status, 18, 0);
-    d_desc = lbl(detail, 22, 0, UI_TEXT, OPA(0.75));
-    lv_obj_set_width(d_desc, dw);
-    lv_obj_set_style_margin_top(d_desc, 20, 0);
-    lv_obj_set_style_text_line_space(d_desc, 11, 0);
-    lv_obj_set_style_max_height(d_desc, 462, 0);
-    lv_label_set_long_mode(d_desc, LV_LABEL_LONG_MODE_WRAP);
-
-    /* footer */
-    lv_obj_t *foot = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(foot, 0, 1080 - FOOT_H);
-    lv_obj_set_size(foot, 1920, FOOT_H);
-    lv_obj_set_style_border_side(foot, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_width(foot, 1, 0);
-    lv_obj_set_style_border_color(foot, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(foot, OPA(0.1), 0);
-    lv_obj_t *h = lbl(foot, 16, 0, UI_TEXT, OPA(0.55));
-    lv_label_set_text(h, _("Up/down select        Left/right page        OK play / open        Back up / close"));
-    lv_obj_center(h);
-
-    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-}
-
 /* ---------------- Drawing ---------------- */
 
-static void on_icon(void *user, const char *url, const lv_image_dsc_t *dsc) {
-    row_ui *u = user;
-    if (strcmp(url, u->icon_url) != 0) return;
-    if (dsc) {
-        lv_image_set_src(u->icon, dsc);
-        lv_obj_remove_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
-    }
+static void row_text(int i, const char *title, const char *sub) {
+    char one[512];
+    ui_oneline(one, sizeof(one), title, sizeof(one) - 1);
+    skin_item_str(vb, "rows", i, "title", one);
+    skin_item_str(vb, "rows", i, "sub", sub);
 }
 
-static void on_d_icon(void *user, const char *url, const lv_image_dsc_t *dsc) {
-    (void) user;
-    if (strcmp(url, d_icon_url) != 0) return;
-    if (dsc) {
-        lv_image_set_src(d_icon, dsc);
-        lv_obj_remove_flag(d_icon, LV_OBJ_FLAG_HIDDEN);
-    }
+/* how far a recording was watched, of 1000 ("" = not begun, or not to be shown) */
+static const char *progress(const cJSON *it, char *out, size_t n) {
+    double pos = jnum(it, "position"), dur = jnum(it, "duration");
+    out[0] = 0;
+    if (pos > 0 && dur > 0 && !jtrue(it, "watched") && strcmp(jstr(it, "state"), "recording") != 0)
+        snprintf(out, n, "%d", pos >= dur ? 1000 : (int) (pos / dur * 1000));
+    return out;
 }
-
-static void set_icon(row_ui *u, const char *url) {
-    if (!strcmp(url, u->icon_url) && *url) {
-        lv_obj_remove_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    snprintf(u->icon_url, sizeof(u->icon_url), "%s", url);
-    lv_obj_add_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
-    if (*url) ui_image_fetch(u->icon_url, on_icon, u);
-}
-
-static void hide(lv_obj_t *o) { lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
-static void show(lv_obj_t *o) { lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
 static void fill_row(int i) {
-    row_ui *u = &ui[i];
     int r_i = scroll + i;
-    if (r_i >= nrows) {
-        hide(u->obj);
-        return;
-    }
-    show(u->obj);
-    row_t *r = &rows[r_i];
-    int selected = r_i == sel;
-    lv_obj_set_style_bg_opa(u->obj, selected ? OPA(0.25) : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_outline_width(u->obj, selected ? 2 : 0, 0);
-    hide(u->bar);
-    hide(u->check);
-    hide(u->live);
-    lv_obj_set_style_text_opa(u->title, LV_OPA_COVER, 0);
-    char a[96], b[96], c[64], line[512];
+    if (i < 0 || r_i >= nrows) return;
+    const row_t *r = &rows[r_i];
+    const cJSON *it = r->item;
+    char a[96], c[64], line[512], prog[16];
+    skin_item_int(vb, "rows", i, "sel", r_i == sel);
+    skin_item_int(vb, "rows", i, "timers", r->type == R_TIMERS);
+    skin_item_str(vb, "rows", i, "icon", it ? jstr(it, "icon") : "");
+    skin_item_int(vb, "rows", i, "live", it && !strcmp(jstr(it, "state"), "recording"));
+    skin_item_int(vb, "rows", i, "watched", r->type == R_REC && jtrue(it, "watched"));
+    skin_item_str(vb, "rows", i, "progress", r->type == R_REC ? progress(it, prog, sizeof(prog)) : "");
+    if (r->type == R_TIMERS || r->type == R_FOLDER) skin_item_int(vb, "rows", i, "badge", r->nitems);
+    else skin_item_str(vb, "rows", i, "badge", "");
 
     if (r->type == R_TIMERS) {
-        hide(u->icon);
-        u->icon_url[0] = 0;
-        show(u->badge);
-        lv_obj_set_style_bg_color(u->badge, lv_color_hex(UI_RED), 0);
-        lv_obj_set_style_bg_opa(u->badge, OPA(0.35), 0);
-        lv_label_set_text_fmt(u->badge_l, "%d", r->nitems);
-        lv_label_set_text(u->title, _("Scheduled"));
         const cJSON *t = cJSON_GetArrayItem(timers, 0);
         rec_fmt_date((long) jnum(t, "start"), a, sizeof(a));
         snprintf(line, sizeof(line), _("next: %s \xC2\xB7 %s"), jstr(t, "title"), a);
-        lv_label_set_text(u->sub, line);
+        row_text(i, _("Scheduled"), line);
         return;
     }
     if (r->type == R_FOLDER) {
-        hide(u->icon);
-        u->icon_url[0] = 0;
-        show(u->badge);
-        lv_obj_set_style_bg_color(u->badge, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_set_style_bg_opa(u->badge, OPA(0.1), 0);
-        lv_label_set_text_fmt(u->badge_l, "%d", r->nitems);
-        ui_oneline(line, sizeof(line), r->title, sizeof(line) - 1);
-        lv_label_set_text(u->title, line);
         int unseen = 0;
         for (int k = 0; k < r->nitems; k++)
             if (!jtrue(r->items[k], "watched")) unseen++;
@@ -479,77 +299,44 @@ static void fill_row(int i) {
         if (unseen < r->nitems)
             snprintf(line, sizeof(line), _("%d recordings \xC2\xB7 %d unwatched \xC2\xB7 latest %s"), r->nitems, unseen, a);
         else snprintf(line, sizeof(line), _("%d recordings \xC2\xB7 latest %s"), r->nitems, a);
-        lv_label_set_text(u->sub, line);
+        row_text(i, r->title, line);
         return;
     }
-    hide(u->badge);
-    const cJSON *it = r->item;
-    set_icon(u, jstr(it, "icon"));
     rec_fmt_date((long) jnum(it, "start"), a, sizeof(a));
+    fmt_len(r->type == R_TIMER ? jnum(it, "stop") - jnum(it, "start") : jnum(it, "duration"), c, sizeof(c));
+    snprintf(line, sizeof(line), "%s \xC2\xB7 %s \xC2\xB7 %s", a, jstr(it, "channelName"), c);
     if (r->type == R_TIMER) {
-        const char *st = jstr(it, "state");
-        snprintf(line, sizeof(line), "%s%s%s", jstr(it, "title"), *jstr(it, "subtitle") ? " \xE2\x80\x94 " : "",
+        char t[512];
+        snprintf(t, sizeof(t), "%s%s%s", jstr(it, "title"), *jstr(it, "subtitle") ? " \xE2\x80\x94 " : "",
                  jstr(it, "subtitle"));
-        char one[512];
-        ui_oneline(one, sizeof(one), line, sizeof(one) - 1);
-        lv_label_set_text(u->title, one);
-        fmt_len(jnum(it, "stop") - jnum(it, "start"), c, sizeof(c));
-        snprintf(line, sizeof(line), "%s \xC2\xB7 %s \xC2\xB7 %s", a, jstr(it, "channelName"), c);
-        lv_label_set_text(u->sub, line);
-        if (!strcmp(st, "recording")) show(u->live);
+        row_text(i, t, line);
         return;
     }
     /* recording: inside a folder the subtitle as title */
-    const char *title = in_folder && *jstr(it, "subtitle") ? jstr(it, "subtitle") : rec_title(it);
-    ui_oneline(line, sizeof(line), title, sizeof(line) - 1);
-    lv_label_set_text(u->title, line);
-    fmt_len(jnum(it, "duration"), c, sizeof(c));
-    snprintf(b, sizeof(b), "%s", jstr(it, "channelName"));
-    snprintf(line, sizeof(line), "%s \xC2\xB7 %s \xC2\xB7 %s", a, b, c);
-    lv_label_set_text(u->sub, line);
-    int watched = jtrue(it, "watched");
-    if (watched) lv_obj_set_style_text_opa(u->title, OPA(0.5), 0);
-    double pos = jnum(it, "position"), dur = jnum(it, "duration");
-    if (!strcmp(jstr(it, "state"), "recording")) show(u->live);
-    else if (watched) show(u->check);
-    else if (pos > 0 && dur > 0) {
-        lv_bar_set_value(u->bar, (int32_t) (pos / dur * 1000 > 1000 ? 1000 : pos / dur * 1000), LV_ANIM_OFF);
-        show(u->bar);
-    }
-}
-
-static void set_text(lv_obj_t *l, const char *t) {
-    if (t && *t) {
-        lv_label_set_text(l, t);
-        show(l);
-    } else {
-        hide(l);
-    }
+    row_text(i, in_folder && *jstr(it, "subtitle") ? jstr(it, "subtitle") : rec_title(it), line);
 }
 
 static void fill_detail(void) {
     row_t *r = sel < nrows ? &rows[sel] : NULL;
     char a[96], b[96], c[64], line[1024];
-    hide(d_icon);
-    d_icon_url[0] = 0;
-    if (!r) {
-        hide(detail);
-        return;
-    }
-    show(detail);
-    set_text(d_meta2, NULL);
-    set_text(d_tech, NULL);
-    set_text(d_desc, NULL);
-    set_text(d_sub, NULL);
+    skin_int(vb, "detail", r != NULL);
+    if (!r) return;
+    int rec = r->type == R_REC || r->type == R_TIMER;
+    skin_str(vb, "icon", rec ? jstr(r->item, "icon") : "");
+    skin_str(vb, "sub", rec ? jstr(r->item, "subtitle") : "");
+    skin_str(vb, "desc", rec ? jstr(r->item, "description") : "");
+    skin_str(vb, "meta2", "");
+    skin_str(vb, "tech", "");
+    skin_str(vb, "progress", r->type == R_REC ? progress(r->item, c, sizeof(c)) : "");
     if (r->type == R_TIMERS) {
-        set_text(d_title, _("Scheduled recordings"));
+        skin_str(vb, "title", _("Scheduled recordings"));
         snprintf(line, sizeof(line), _("%d timers"), r->nitems);
-        set_text(d_meta, line);
-        set_text(d_status, _("OK: open"));
+        skin_str(vb, "meta", line);
+        skin_str(vb, "status", _("OK: open"));
         return;
     }
     if (r->type == R_FOLDER) {
-        set_text(d_title, r->title);
+        skin_str(vb, "title", r->title);
         /* channels of the recordings */
         line[0] = 0;
         size_t o = 0;
@@ -561,27 +348,21 @@ static void fill_detail(void) {
         }
         char m[1200];
         snprintf(m, sizeof(m), _("%d recordings \xC2\xB7 %s"), r->nitems, line);
-        set_text(d_meta, m);
+        skin_str(vb, "meta", m);
         rec_fmt_date((long) jnum(r->items[r->nitems - 1], "start"), a, sizeof(a));
         rec_fmt_date((long) jnum(r->items[0], "start"), b, sizeof(b));
         snprintf(line, sizeof(line), "%s \xE2\x80\x93 %s", a, b);
-        set_text(d_meta2, line);
-        set_text(d_status, _("OK: open"));
+        skin_str(vb, "meta2", line);
+        skin_str(vb, "status", _("OK: open"));
         return;
     }
     const cJSON *it = r->item;
-    const char *icon = jstr(it, "icon");
-    if (*icon) {
-        snprintf(d_icon_url, sizeof(d_icon_url), "%s", icon);
-        ui_image_fetch(d_icon_url, on_d_icon, NULL);
-    }
-    set_text(d_title, jstr(it, "title"));
-    set_text(d_sub, jstr(it, "subtitle"));
+    skin_str(vb, "title", jstr(it, "title"));
     rec_fmt_date((long) jnum(it, "start"), a, sizeof(a));
     if (r->type == R_TIMER) {
         fmt_len(jnum(it, "stop") - jnum(it, "start"), c, sizeof(c));
         snprintf(line, sizeof(line), "%s \xC2\xB7 %s \xC2\xB7 %s", a, jstr(it, "channelName"), c);
-        set_text(d_meta, line);
+        skin_str(vb, "meta", line);
         int o = snprintf(line, sizeof(line), "%s",
                          !strcmp(jstr(it, "state"), "recording") ? _("Recording") : _("Scheduled"));
         if (has(it, "autorecId")) {
@@ -590,18 +371,17 @@ static void fill_detail(void) {
                          jstr(it, "seriesTitle"));
             else snprintf(line + o, sizeof(line) - (size_t) o, "%s", _(" \xC2\xB7 series"));
         }
-        set_text(d_status, line);
-        set_text(d_desc, jstr(it, "description"));
+        skin_str(vb, "status", line);
         return;
     }
     fmt_len(jnum(it, "duration"), c, sizeof(c));
     snprintf(line, sizeof(line), "%s \xC2\xB7 %s \xC2\xB7 %s", a, jstr(it, "channelName"), c);
-    set_text(d_meta, line);
+    skin_str(vb, "meta", line);
     int o = 0;
     if (*jstr(it, "video")) o += snprintf(line + o, sizeof(line) - (size_t) o, "%s \xC2\xB7 ", jstr(it, "video"));
     if (*jstr(it, "audio")) o += snprintf(line + o, sizeof(line) - (size_t) o, "%s \xC2\xB7 ", jstr(it, "audio"));
     snprintf(line + o, sizeof(line) - (size_t) o, "%.1f GB", jnum(it, "size") / 1e9);
-    set_text(d_tech, line);
+    skin_str(vb, "tech", line);
     line[0] = 0;
     if (!strcmp(jstr(it, "state"), "recording")) snprintf(line, sizeof(line), "%s", _("Recording"));
     else if (jtrue(it, "watched")) snprintf(line, sizeof(line), "%s", _("Watched"));
@@ -613,36 +393,58 @@ static void fill_detail(void) {
         size_t l = strlen(line);
         snprintf(line + l, sizeof(line) - l, "%s%s", l ? " \xC2\xB7 " : "", jstr(it, "error"));
     }
-    set_text(d_status, line);
-    set_text(d_desc, jstr(it, "description"));
+    skin_str(vb, "status", line);
+}
+
+static void fill_pos(void) {
+    skin_int(vb, "num", sel + 1);
+    skin_int(vb, "count", nrows);
+    skin_fmt(vb, "pos", "%d / %d", sel + 1, nrows);
 }
 
 static void render(void) {
-    if (in_timers) lv_label_set_text_fmt(h_folder, "\xE2\x80\xBA   %s", _("Scheduled"));
-    else if (in_folder) lv_label_set_text_fmt(h_folder, "\xE2\x80\xBA   %s", folder);
-    else lv_label_set_text(h_folder, "");
-    if (!have_recs || nrows == 0) {
-        for (int i = 0; i < PAGE; i++) hide(ui[i].obj);
-        lv_label_set_text(empty, !have_recs ? _("Loading \xE2\x80\xA6") : in_timers ? _("Nothing scheduled") : _("No recordings"));
-        show(empty);
-        hide(detail);
-        lv_label_set_text(h_pos, "");
+    int n = have_recs ? nrows - scroll : 0;
+    if (n > page) n = page;
+    skin_str(vb, "folder", in_timers ? _("Scheduled") : in_folder ? folder : "");
+    skin_list_begin(vb, "rows");
+    for (int i = 0; i < n; i++) skin_list_add(vb, "rows", "row");
+    for (int i = 0; i < n; i++) fill_row(i);
+    skin_list_end(vb, "rows");
+    skin_str(vb, "empty", n > 0 ? "" : !have_recs ? _("Loading \xE2\x80\xA6") : in_timers ? _("Nothing scheduled") : _("No recordings"));
+    skin_int(vb, "loading", !have_recs);
+    if (n <= 0) {
+        skin_int(vb, "detail", 0);
+        skin_str(vb, "pos", "");
         return;
     }
-    hide(empty);
-    lv_label_set_text_fmt(h_pos, "%d / %d", sel + 1, nrows);
-    for (int i = 0; i < PAGE; i++) fill_row(i);
+    fill_pos();
     fill_detail();
 }
 
+/* built, or built anew with another skin: as many rows as it shows */
+static void built(skin_view *v, void *user) {
+    (void) user;
+    page = skin_param(v, "rows", 9);
+    if (page < 1 || page > MAX_PAGE) page = 9;
+    if (!vb || !have_recs) return;
+    ensure_visible();
+    render();
+}
+
+
 /* ---------------- Interface ---------------- */
+
+void recbrowser_init(const recbrowser_actions *a) {
+    act = *a;
+    vb = skin_view_new("recordings", lv_screen_active(), built, NULL);
+}
 
 void recbrowser_open(const char *focus_id) {
     snprintf(focus, sizeof(focus), "%s", focus_id ? focus_id : "");
     if (!vis) {
         vis = 1;
-        show(root);
-        lv_obj_move_foreground(root);
+        skin_show(vb, 1);
+        skin_front(vb);
     }
     if (have_recs) rebuild();
     render();
@@ -652,7 +454,7 @@ void recbrowser_open(const char *focus_id) {
 void recbrowser_close(void) {
     if (!vis) return;
     vis = 0;
-    hide(root);
+    skin_show(vb, 0);
 }
 
 int recbrowser_visible(void) { return vis; }
@@ -690,7 +492,7 @@ static void move(int d) {
     }
     fill_row(old - scroll);
     fill_row(sel - scroll);
-    lv_label_set_text_fmt(h_pos, "%d / %d", sel + 1, nrows);
+    fill_pos();
     fill_detail();
 }
 
@@ -780,9 +582,9 @@ static void back(void) {
 
 int recbrowser_pointer(int ev, int x, int y) {
     if (!vis) return 0;
-    int hit = -1;
-    for (int i = 0; i < PAGE; i++)
-        if (scroll + i < nrows && ui_hit(ui[i].obj, x, y)) hit = scroll + i;
+    int hit = skin_item_at(vb, "rows", x, y);
+    if (hit >= 0) hit += scroll;
+    if (hit >= nrows) hit = -1;
     if (hit >= 0 && hit != sel) move(hit - sel);
     if (ev == PTR_UP && hit >= 0) select_row();
     return 1;
@@ -794,9 +596,9 @@ int recbrowser_key(int key) {
     case KEY_UP: move(-1); break;
     case KEY_DOWN: move(1); break;
     case KEY_LEFT:
-    case KEY_CH_UP: move(-PAGE); break;
+    case KEY_CH_UP: move(-page); break;
     case KEY_RIGHT:
-    case KEY_CH_DOWN: move(PAGE); break;
+    case KEY_CH_DOWN: move(page); break;
     case KEY_OK: select_row(); break;
     case KEY_BACK:
     case KEY_STOP: back(); break;

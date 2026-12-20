@@ -37,6 +37,8 @@ cp "$DIR/third_party/cJSON/LICENSE" "$L/cJSON.txt"
 cp "$DIR/third_party/minimp3/LICENSE" "$L/minimp3.txt"
 cp "$DIR/third_party/cdm/LICENSE" "$L/cdm.txt"
 cp "$DIR"/res/lang/*.json "$PKG/res/lang/"
+# skins: each with its layouts, its fonts and their licences
+cp -r "$DIR"/res/skins "$PKG/res/"
 cp "$DIR"/res/langnames/*.json "$PKG/res/langnames/"
 cd "$DIR"
 # ares-package wants to see a terminal

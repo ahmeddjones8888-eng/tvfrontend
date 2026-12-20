@@ -1,21 +1,22 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Channel list/EPG - layout and behaviour as epg in TvhWebOsClient/js/app.js:
- * 10 rows per page, Up/Down selects (at the page edge the page jumps),
+ * Channel list/EPG - behaviour as epg in TvhWebOsClient/js/app.js:
+ * a page of rows (10 unless the skin says otherwise), Up/Down selects (at the page edge the page jumps),
  * Left/Right pages, CH+/- jumps to the next/previous group,
  * Red/Green shift the time window by 2 h, Yellow switches the view,
  * Blue opens the group selection, OK switches channel. OK long on a channel
  * with regional variants shows a row for each below it (one channel at a time),
  * with the programmes dimmed that all of them have.
  *
- * The rows are a fixed set of LVGL objects that are refilled when
- * paging; only the programme cells of the grid are created anew per page.
+ * How it looks and where things are is the skin's (layout "guide"); this file
+ * gives it the rows of the page and what they show.
  */
 #include "epg.h"
 #include "i18n.h"
 
 #include "keys.h"
 #include "log.h"
+#include "skin.h"
 #include "ui.h"
 
 #include <stdio.h>
@@ -23,22 +24,10 @@
 #include <string.h>
 #include <time.h>
 
-#define SCR_W 1920
-#define ROWS 10 /* pageSize */
-#define HDR_H 50
-#define FOOT_H 50
-#define ROW_H 96
-#define ROW_PITCH 97 /* row + 1 px line */
-#define INFO_W 420
-#define PROG_W (SCR_W - INFO_W)
 #define WIN_DUR 10800
 #define SHIFT 7200
 #define MARKS (WIN_DUR / 1800)
-#define NN_TIME_W 170
-#define NN_BAR_W 120
 #define PLOT_MAX 400
-
-#define OPA(f) ((lv_opa_t) ((f) * 255 + 0.5))
 
 /* ---------------- Data ---------------- */
 
@@ -66,22 +55,31 @@ static char exp_grp[64];         /* ... in this group */
 static char last_group[64];
 static uint32_t last_tick;
 
-/* ---------------- Objects ---------------- */
+/* ---------------- The view ---------------- */
 
-#define NSPAN 7 /* marker, title, -, subtitle, -, synopsis; first of all: regional */
+/* The skin draws it (layout "guide", docs/SKINS.md). Its values:
+ *   group (name of the group of the selection), grid (1 = time grid, 0 = now/next), loading,
+ *   hint.view, hint.long, now.on, now.x (the now line, px into the programme area), popup
+ *   list "marks" (the time ruler): text, x
+ *   list "rows" (kind "row"): sel, group (a group starts here: its name), logo, num, name, on (the channel
+ *     playing), region (1: a regional variant of the channel above), regions (text, "" none), regions.open,
+ *     now.time, now.progress, now.has, now.none, now.dim, next.time, next.none, next.dim and for now.* /
+ *     next.* the parts of the description: reg, rec (marks), title, sep1, sub, sep2, plot;
+ *     ids "prog" (the programme part, for the pointer), "regions"
+ *   list "cells" in each row (time grid): x, w, inner (px), time, active, dim and the parts of the
+ *     description as above without a prefix
+ *   list "groups" (the group selection): label, sel, cur
+ *   sel.* (the selected row, for a detail panel): num, name, logo, has (a programme is known), time, progress
+ *     and the parts of its description (the programme now, or the first of the window), clock, date
+ * and its params: rows (of a page), prog_w (width the cells and the ruler are laid out by). */
+#define MAX_ROWS 16
+#define MAX_CELLS 64
 
-typedef struct {
-    lv_obj_t *obj, *glabel, *icon, *num, *name, *regions;
-    lv_obj_t *nn, *now_time, *now_title, *now_bar, *next_time, *next_title;
-    lv_span_t *now_sp[NSPAN], *next_sp[NSPAN];
-    lv_obj_t *grid;
-    char icon_url[512];
-    double now_id, next_id; /* programmes of the Now/Next lines (pointer) */
-} row_ui;
-
-static lv_obj_t *root, *hdr_group, *ruler, *ruler_lbl[MARKS], *now_line, *view_hint, *long_hint, *body, *body_msg;
-static lv_obj_t *pop, *pop_list;
-static row_ui rows[ROWS];
+static skin_view *vg;
+static int g_rows = 10, g_prog_w = 1500;
+static double row_now_id[MAX_ROWS], row_next_id[MAX_ROWS]; /* programmes of the Now/Next lines (pointer) */
+static double cell_id[MAX_ROWS][MAX_CELLS];                /* ... and of the cells of the grid */
+static int cell_n[MAX_ROWS];
 
 /* ---------------- JSON ---------------- */
 
@@ -178,7 +176,7 @@ static void build_rows(void) {
 }
 
 static void clamp_scroll(void) {
-    int max = g_nch - ROWS;
+    int max = g_nch - g_rows;
     if (max < 0) max = 0;
     if (scroll > max) scroll = max;
     if (scroll < 0) scroll = 0;
@@ -200,23 +198,6 @@ static void free_data(void) {
     g_ngrp = 0;
 }
 
-/* upper case for the group line (ASCII and umlauts) */
-static void upper(char *out, size_t n, const char *in) {
-    size_t o = 0;
-    for (const unsigned char *p = (const unsigned char *) in; *p && o + 2 < n; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            out[o++] = (char) (*p - 32);
-        } else if (*p == 0xC3 && (p[1] == 0xA4 || p[1] == 0xB6 || p[1] == 0xBC)) {
-            out[o++] = (char) 0xC3;
-            out[o++] = (char) (p[1] - 0x20);
-            p++;
-        } else {
-            out[o++] = (char) *p;
-        }
-    }
-    out[o] = 0;
-}
-
 static const char *group_label(const char *l) {
     /* tvsrc names the catch-all groups in English */
     if (!strcmp(l, "Other channels")) return _("Other channels");
@@ -224,260 +205,35 @@ static const char *group_label(const char *l) {
     return l;
 }
 
-/* ---------------- Text ---------------- */
-
-static void span_style(lv_span_t *sp, uint32_t color, lv_opa_t opa) {
-    lv_style_t *st = lv_span_get_style(sp);
-    lv_style_set_text_color(st, lv_color_hex(color));
-    lv_style_set_text_opa(st, opa);
-}
-
-/* single-line span group: marker, title - subtitle - synopsis */
-static lv_obj_t *desc_create(lv_obj_t *parent, int px, int w, lv_span_t **sp) {
-    lv_obj_t *g = lv_spangroup_create(parent);
-    lv_obj_set_style_text_font(g, ui_font(px, 0), 0);
-    lv_obj_set_style_text_color(g, lv_color_hex(UI_TEXT), 0);
-    lv_obj_set_size(g, w, lv_font_get_line_height(ui_font(px, 0)));
-    lv_spangroup_set_overflow(g, LV_SPAN_OVERFLOW_ELLIPSIS);
-    lv_spangroup_set_max_lines(g, 1);
-    for (int i = 0; i < NSPAN; i++) sp[i] = lv_spangroup_add_span(g);
-    span_style(sp[0], UI_HINT_BLUE, LV_OPA_COVER);
-    span_style(sp[1], UI_RED, LV_OPA_COVER);
-    span_style(sp[2], UI_TEXT, LV_OPA_COVER);
-    span_style(sp[3], UI_TEXT, OPA(0.4));
-    span_style(sp[4], UI_TEXT, LV_OPA_COVER);
-    span_style(sp[5], UI_TEXT, OPA(0.4));
-    span_style(sp[6], UI_TEXT, OPA(0.6));
-    return g;
-}
-
-static void desc_set(lv_obj_t *g, lv_span_t **sp, const cJSON *b, const char *empty) {
-    static char sub[512], plot[PLOT_MAX + 8], title[512];
-    if (!b) {
-        for (int i = 0; i < NSPAN; i++) lv_span_set_text(sp[i], i == 2 ? empty : "");
-        lv_spangroup_refresh(g);
-        return;
-    }
-    const char *rec = jstr(b, "rec");
-    int series = cJSON_IsTrue(jget(b, "series"));
-    /* the regional variants of the channel differ here */
-    lv_span_set_text(sp[0], cJSON_IsTrue(jget(b, "regional")) ? LV_SYMBOL_GPS " " : "");
-    lv_span_set_text(sp[1], *rec ? (series ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ") : "");
-    ui_oneline(title, sizeof(title), jstr(b, "title"), sizeof(title) - 1);
-    ui_oneline(sub, sizeof(sub), jstr(b, "subtitle"), sizeof(sub) - 1);
-    ui_oneline(plot, sizeof(plot), jstr(b, "plot"), PLOT_MAX);
-    /* leave out repetitions (subtitle = title, synopsis = subtitle) */
-    if (!strcmp(sub, title)) sub[0] = 0;
-    if (!strcmp(plot, title) || (*sub && !strcmp(plot, sub))) plot[0] = 0;
-    lv_span_set_text(sp[2], title);
-    lv_span_set_text(sp[3], *sub ? " \xE2\x80\x94 " : "");
-    lv_span_set_text(sp[4], sub);
-    lv_span_set_text(sp[5], *plot ? " \xE2\x80\x94 " : "");
-    lv_span_set_text(sp[6], plot);
-    lv_spangroup_refresh(g);
-}
-
-/* ---------------- Construction ---------------- */
-
-static lv_obj_t *line_box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, lv_opa_t opa) {
-    lv_obj_t *o = ui_box(parent, color, opa, 0);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    return o;
-}
-
-static int line_h(int px) { return lv_font_get_line_height(ui_font(px, 0)); }
-
-static void build_row(row_ui *u, int i) {
-    u->obj = ui_box(body, UI_BLUE, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(u->obj, 0, i * ROW_PITCH);
-    lv_obj_set_size(u->obj, SCR_W, ROW_H);
-    lv_obj_set_style_border_color(u->obj, lv_color_hex(UI_BLUE), 0);
-    lv_obj_set_style_border_side(u->obj, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_outline_color(u->obj, lv_color_hex(UI_BLUE), 0);
-    lv_obj_set_style_outline_pad(u->obj, -2, 0);
-    line_box(body, 0, i * ROW_PITCH + ROW_H, SCR_W, 1, 0xFFFFFF, OPA(0.04));
-
-    /* channel: logo, number, name */
-    u->icon = lv_image_create(u->obj);
-    lv_obj_set_pos(u->icon, 12, (ROW_H - 40) / 2);
-    lv_obj_set_size(u->icon, 60, 40);
-    lv_image_set_inner_align(u->icon, LV_IMAGE_ALIGN_CONTAIN);
-    lv_obj_add_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
-
-    u->num = ui_label(u->obj, 26, 0, UI_TEXT);
-    lv_obj_set_style_text_opa(u->num, OPA(0.5), 0);
-    lv_obj_set_width(u->num, 64);
-    lv_obj_set_style_text_align(u->num, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(u->num, LV_ALIGN_LEFT_MID, 82, 0);
-
-    u->name = ui_label(u->obj, 28, 0, UI_TEXT);
-    lv_obj_set_width(u->name, INFO_W - 12 - 156);
-    ui_label_dots(u->name);
-    lv_obj_align(u->name, LV_ALIGN_LEFT_MID, 156, 0);
-
-    u->regions = ui_label(u->obj, 16, 0, UI_HINT_BLUE); /* "9 regions" */
-    lv_obj_set_pos(u->regions, 156, ROW_H - 6 - line_h(16));
-    lv_obj_add_flag(u->regions, LV_OBJ_FLAG_HIDDEN);
-
-    u->glabel = ui_label(u->obj, 15, 1, UI_BLUE);
-    lv_obj_set_style_text_letter_space(u->glabel, 1, 0);
-    lv_obj_set_pos(u->glabel, 12, 4);
-
-    /* Now/Next */
-    u->nn = ui_box(u->obj, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(u->nn, INFO_W, 0);
-    lv_obj_set_size(u->nn, PROG_W, ROW_H);
-    line_box(u->nn, 0, 0, 1, ROW_H, 0xFFFFFF, OPA(0.06));
-    int x_title = 16 + NN_TIME_W + 12;
-
-    u->now_time = ui_label(u->nn, 26, 0, UI_TEXT);
-    lv_obj_set_style_text_opa(u->now_time, OPA(0.6), 0);
-    lv_obj_set_pos(u->now_time, 16, 8 + (40 - line_h(26)) / 2);
-    u->now_title = desc_create(u->nn, 28, PROG_W - 16 - x_title - NN_BAR_W - 12, u->now_sp);
-    lv_obj_set_pos(u->now_title, x_title, 8 + (40 - line_h(28)) / 2);
-    u->now_bar = lv_bar_create(u->nn);
-    lv_obj_set_pos(u->now_bar, PROG_W - 16 - NN_BAR_W, 8 + 18);
-    lv_obj_set_size(u->now_bar, NN_BAR_W, 4);
-    lv_bar_set_range(u->now_bar, 0, 1000);
-    lv_obj_set_style_bg_color(u->now_bar, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(u->now_bar, OPA(0.1), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(u->now_bar, lv_color_hex(UI_BLUE), LV_PART_INDICATOR);
-    lv_obj_set_style_radius(u->now_bar, 2, LV_PART_MAIN);
-    lv_obj_set_style_radius(u->now_bar, 2, LV_PART_INDICATOR);
-
-    u->next_time = ui_label(u->nn, 23, 0, UI_TEXT);
-    lv_obj_set_style_text_opa(u->next_time, OPA(0.3), 0);
-    lv_obj_set_pos(u->next_time, 16, 48 + (40 - line_h(23)) / 2);
-    u->next_title = desc_create(u->nn, 25, PROG_W - 16 - x_title, u->next_sp);
-    lv_obj_set_style_opa(u->next_title, OPA(0.5), 0);
-    lv_obj_set_pos(u->next_title, x_title, 48 + (40 - line_h(25)) / 2);
-
-    /* grid */
-    u->grid = ui_box(u->obj, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(u->grid, INFO_W, 0);
-    lv_obj_set_size(u->grid, PROG_W, ROW_H);
-    lv_obj_add_flag(u->grid, LV_OBJ_FLAG_HIDDEN);
-}
-
-static lv_obj_t *hint(lv_obj_t *parent, const char *text, uint32_t color) {
-    lv_obj_t *l = ui_label(parent, 16, 0, color);
-    lv_label_set_text(l, text);
-    return l;
-}
-
-/* hint with symbols: the symbols directly from Montserrat (Lato does not have
- * them, the detour via the fallback font costs a lookup per character
- * and an LVGL error in the log) */
-static void hint_sym(lv_obj_t *parent, const char *sym, const char *text) {
-    lv_obj_t *box = ui_box(parent, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(box, 6, 0);
-    lv_obj_t *s = lv_label_create(box);
-    lv_obj_set_style_text_font(s, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(s, lv_color_hex(UI_TEXT), 0);
-    lv_label_set_text(s, sym);
-    hint(box, text, UI_TEXT);
-}
-
-void epg_init(const epg_actions *a) {
-    act = *a;
-    lv_obj_t *scr = lv_screen_active();
-    root = ui_box(scr, 0x000000, OPA(0.95), 0);
-    lv_obj_set_size(root, SCR_W, 1080);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-
-    /* header: group, timeline */
-    line_box(root, 0, HDR_H - 1, SCR_W, 1, 0xFFFFFF, OPA(0.15));
-    hdr_group = ui_label(root, 22, 1, UI_BLUE);
-    lv_obj_set_width(hdr_group, INFO_W - 32);
-    ui_label_dots(hdr_group);
-    lv_obj_set_pos(hdr_group, 16, (HDR_H - line_h(22)) / 2);
-    ruler = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(ruler, INFO_W, 0);
-    lv_obj_set_size(ruler, PROG_W, HDR_H - 1);
-    for (int i = 0; i < MARKS; i++) {
-        int x = i * PROG_W / MARKS;
-        line_box(ruler, x, 0, 1, HDR_H - 1, 0xFFFFFF, OPA(0.1));
-        ruler_lbl[i] = ui_label(ruler, 22, 0, UI_TEXT);
-        lv_obj_set_style_text_opa(ruler_lbl[i], OPA(0.5), 0);
-        lv_obj_set_pos(ruler_lbl[i], x + 10, (HDR_H - line_h(22)) / 2);
-    }
-
-    /* rows */
-    body = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(body, 0, HDR_H);
-    lv_obj_set_size(body, SCR_W, 1080 - HDR_H - FOOT_H);
-    for (int i = 0; i < ROWS; i++) build_row(&rows[i], i);
-    body_msg = ui_label(body, 30, 0, UI_DIM);
-    lv_obj_center(body_msg);
-
-    /* now line (grid only) */
-    now_line = line_box(root, INFO_W, HDR_H, 2, 1080 - HDR_H - FOOT_H, UI_RED, LV_OPA_COVER);
-    lv_obj_add_flag(now_line, LV_OBJ_FLAG_HIDDEN);
-
-    /* footer: key hints */
-    lv_obj_t *foot = ui_box(root, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(foot, 0, 1080 - FOOT_H);
-    lv_obj_set_size(foot, SCR_W, FOOT_H);
-    lv_obj_set_style_border_side(foot, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_width(foot, 1, 0);
-    lv_obj_set_style_border_color(foot, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(foot, OPA(0.1), 0);
-    lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(foot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(foot, 32, 0);
-    lv_obj_set_style_opa(foot, OPA(0.55), 0);
-    hint(foot, "-2h", UI_RED);
-    hint(foot, "+2h", UI_GREEN);
-    view_hint = hint(foot, "", UI_YELLOW);
-    hint(foot, _("Groups"), UI_HINT_BLUE);
-    hint(foot, _("Blue long: all services"), UI_HINT_BLUE);
-    hint_sym(foot, LV_SYMBOL_UP LV_SYMBOL_DOWN, _("Select"));
-    hint_sym(foot, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, _("Page"));
-    hint(foot, _("CH+/- group"), UI_TEXT);
-    hint(foot, _("OK switch"), UI_TEXT);
-    long_hint = hint(foot, _("OK long: record"), UI_TEXT);
-
-    /* group selection */
-    pop = ui_box(root, 0x141414, OPA(0.97), 8);
-    lv_obj_set_width(pop, 760);
-    lv_obj_set_height(pop, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_height(pop, 918, 0);
-    lv_obj_set_style_border_width(pop, 1, 0);
-    lv_obj_set_style_border_color(pop, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(pop, OPA(0.15), 0);
-    lv_obj_set_style_pad_ver(pop, 24, 0);
-    lv_obj_set_flex_flow(pop, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_flag(pop, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scrollbar_mode(pop, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_align(pop, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_t *pt = ui_label(pop, 24, 1, UI_TEXT);
-    lv_label_set_text(pt, _("Channel groups"));
-    lv_obj_set_style_text_opa(pt, OPA(0.6), 0);
-    lv_obj_set_style_pad_hor(pt, 32, 0);
-    lv_obj_set_style_pad_bottom(pt, 16, 0);
-    lv_obj_t *pl = ui_box(pop, 0xFFFFFF, OPA(0.1), 0);
-    lv_obj_set_size(pl, lv_pct(100), 1);
-    lv_obj_set_style_margin_bottom(pl, 8, 0);
-    pop_list = ui_box(pop, 0, LV_OPA_TRANSP, 0);
-    lv_obj_set_size(pop_list, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(pop_list, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_add_flag(pop, LV_OBJ_FLAG_HIDDEN);
-}
-
 /* ---------------- Drawing ---------------- */
 
-static void on_icon(void *user, const char *url, const lv_image_dsc_t *dsc) {
-    row_ui *u = user;
-    if (strcmp(url, u->icon_url) != 0) return; /* a different row by now */
-    if (dsc) {
-        lv_image_set_src(u->icon, dsc);
-        lv_obj_remove_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
+/* the parts of a description (marks, title - subtitle - synopsis) as fields <prefix>reg ... <prefix>plot */
+static void desc_fields(const char *list, int idx, const char *prefix, const cJSON *b, const char *empty) {
+    static char sub[512], plot[PLOT_MAX + 8], title[512];
+    static const char *const part[] = {"reg", "rec", "title", "sep1", "sub", "sep2", "plot"};
+    const char *val[7] = {"", "", empty, "", "", "", ""};
+    if (b) {
+        const char *rec = jstr(b, "rec");
+        int series = cJSON_IsTrue(jget(b, "series"));
+        /* the regional variants of the channel differ here */
+        val[0] = cJSON_IsTrue(jget(b, "regional")) ? LV_SYMBOL_GPS " " : "";
+        val[1] = *rec ? (series ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ") : "";
+        ui_oneline(title, sizeof(title), jstr(b, "title"), sizeof(title) - 1);
+        ui_oneline(sub, sizeof(sub), jstr(b, "subtitle"), sizeof(sub) - 1);
+        ui_oneline(plot, sizeof(plot), jstr(b, "plot"), PLOT_MAX);
+        /* leave out repetitions (subtitle = title, synopsis = subtitle) */
+        if (!strcmp(sub, title)) sub[0] = 0;
+        if (!strcmp(plot, title) || (*sub && !strcmp(plot, sub))) plot[0] = 0;
+        val[2] = title;
+        val[3] = *sub ? " \xE2\x80\x94 " : "";
+        val[4] = sub;
+        val[5] = *plot ? " \xE2\x80\x94 " : "";
+        val[6] = plot;
+    }
+    for (int i = 0; i < 7; i++) {
+        char f[32];
+        snprintf(f, sizeof(f), "%s%s", prefix, part[i]);
+        skin_item_str(vg, list, idx, f, val[i]);
     }
 }
 
@@ -491,252 +247,246 @@ static void fmt_range(long a, long b, char *out, size_t n) {
 /* row of a region: what all regions have is dimmed */
 static int dimmed(const cJSON *ch, const cJSON *b) { return *jstr(ch, "region") && b && !cJSON_IsTrue(jget(b, "regional")); }
 
-static void fill_nownext(row_ui *u, const cJSON *ch, long now) {
+static void fill_nownext(int i, const cJSON *ch, long now) {
     const cJSON *nowb = NULL, *nextb = NULL, *b;
     cJSON_ArrayForEach(b, jget(ch, "broadcasts")) {
         long s = (long) jnum(b, "start"), e = (long) jnum(b, "stop");
         if (now >= s && now < e) nowb = b;
         else if (s > now && !nextb) nextb = b;
     }
-    char r[32];
-    u->now_id = nowb ? jnum(nowb, "id") : 0;
-    u->next_id = nextb ? jnum(nextb, "id") : 0;
-    if (nowb) {
-        long s = (long) jnum(nowb, "start"), e = (long) jnum(nowb, "stop");
-        fmt_range(s, e, r, sizeof(r));
-        lv_label_set_text(u->now_time, r);
-        lv_bar_set_value(u->now_bar, e > s ? (int32_t) ((now - s) * 1000 / (e - s)) : 0, LV_ANIM_OFF);
-        lv_obj_remove_flag(u->now_bar, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_label_set_text(u->now_time, "");
-        lv_obj_add_flag(u->now_bar, LV_OBJ_FLAG_HIDDEN);
-    }
-    desc_set(u->now_title, u->now_sp, nowb, _("No data"));
-    lv_obj_set_style_opa(u->now_title, !nowb ? OPA(0.3) : dimmed(ch, nowb) ? OPA(0.35) : LV_OPA_COVER, 0);
-    if (nextb) {
-        fmt_range((long) jnum(nextb, "start"), (long) jnum(nextb, "stop"), r, sizeof(r));
-        lv_label_set_text(u->next_time, r);
-    } else {
-        lv_label_set_text(u->next_time, "");
-    }
-    desc_set(u->next_title, u->next_sp, nextb, _("No data"));
-    lv_obj_set_style_opa(u->next_title, !nextb ? OPA(0.15) : dimmed(ch, nextb) ? OPA(0.2) : OPA(0.5), 0);
+    char r[32] = "";
+    row_now_id[i] = nowb ? jnum(nowb, "id") : 0;
+    row_next_id[i] = nextb ? jnum(nextb, "id") : 0;
+    long s = nowb ? (long) jnum(nowb, "start") : 0, e = nowb ? (long) jnum(nowb, "stop") : 0;
+    if (nowb) fmt_range(s, e, r, sizeof(r));
+    skin_item_str(vg, "rows", i, "now.time", r);
+    skin_item_int(vg, "rows", i, "now.progress", e > s ? (int) ((now - s) * 1000 / (e - s)) : 0);
+    skin_item_int(vg, "rows", i, "now.has", nowb != NULL);
+    skin_item_int(vg, "rows", i, "now.none", !nowb);
+    skin_item_int(vg, "rows", i, "now.dim", dimmed(ch, nowb));
+    desc_fields("rows", i, "now.", nowb, _("No data"));
+    r[0] = 0;
+    if (nextb) fmt_range((long) jnum(nextb, "start"), (long) jnum(nextb, "stop"), r, sizeof(r));
+    skin_item_str(vg, "rows", i, "next.time", r);
+    skin_item_int(vg, "rows", i, "next.none", !nextb);
+    skin_item_int(vg, "rows", i, "next.dim", dimmed(ch, nextb));
+    desc_fields("rows", i, "next.", nextb, _("No data"));
 }
 
-static void fill_grid(row_ui *u, const cJSON *ch, long now, int selected) {
-    lv_obj_clean(u->grid);
-    line_box(u->grid, 0, 0, 1, ROW_H, 0xFFFFFF, OPA(0.06));
+static void fill_grid(int i, const cJSON *ch, long now) {
+    char key[40];
+    snprintf(key, sizeof(key), "rows.%d.cells", i);
+    skin_list_begin(vg, key);
+    cell_n[i] = 0;
     const cJSON *b;
     cJSON_ArrayForEach(b, jget(ch, "broadcasts")) {
         long s = (long) jnum(b, "start"), e = (long) jnum(b, "stop");
         long bs = s > win_start ? s : win_start, be = e < win_start + WIN_DUR ? e : win_start + WIN_DUR;
-        int x = (int) ((bs - win_start) * PROG_W / WIN_DUR);
-        int w = (int) ((be - win_start) * PROG_W / WIN_DUR) - x;
-        if (w * 1000 < PROG_W * 3) continue; /* < 0.3 % */
-        int active = now >= s && now < e;
-
-        lv_obj_t *c = ui_box(u->grid, active ? UI_BLUE : 0xFFFFFF,
-                             active ? (selected ? OPA(0.25) : OPA(0.12)) : OPA(0.06), 3);
-        lv_obj_set_user_data(c, (void *) (intptr_t) (long) jnum(b, "id")); /* programme for the pointer */
-        if (dimmed(ch, b)) lv_obj_set_style_opa(c, OPA(0.35), 0);
-        lv_obj_set_pos(c, x, 2);
-        lv_obj_set_size(c, w, ROW_H - 4);
-        lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
-        lv_obj_set_style_border_width(c, 2, 0);
-        lv_obj_set_style_border_color(c, lv_color_hex(active ? UI_BLUE : 0xFFFFFF), 0);
-        lv_obj_set_style_border_opa(c, active ? LV_OPA_COVER : OPA(0.12), 0);
-        lv_obj_set_style_pad_hor(c, 8, 0);
-        lv_obj_set_style_pad_ver(c, 4, 0);
-        lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
+        int x = (int) ((bs - win_start) * g_prog_w / WIN_DUR);
+        int w = (int) ((be - win_start) * g_prog_w / WIN_DUR) - x;
+        if (w * 1000 < g_prog_w * 3 || cell_n[i] >= MAX_CELLS) continue; /* < 0.3 % */
+        int c = skin_list_add(vg, key, "cell");
+        if (c < 0) break;
+        cell_id[i][cell_n[i]++] = jnum(b, "id"); /* programme for the pointer */
         int inner = w - 16 - 2;
         if (inner < 4) inner = 4;
-        lv_span_t *sp[NSPAN];
-        lv_obj_t *t = desc_create(c, 24, inner, sp);
-        desc_set(t, sp, b, "");
-        lv_obj_t *tm = ui_label(c, 18, 0, UI_TEXT);
-        lv_obj_set_style_text_opa(tm, OPA(0.45), 0);
-        lv_obj_set_width(tm, inner);
-        lv_label_set_long_mode(tm, LV_LABEL_LONG_MODE_CLIP);
         char hm[8];
         ui_fmt_hm(s, hm, sizeof(hm));
-        lv_label_set_text(tm, hm);
+        skin_item_int(vg, key, c, "x", x);
+        skin_item_int(vg, key, c, "w", w);
+        skin_item_int(vg, key, c, "inner", inner);
+        skin_item_int(vg, key, c, "active", now >= s && now < e);
+        skin_item_int(vg, key, c, "dim", dimmed(ch, b));
+        skin_item_str(vg, key, c, "time", hm);
+        desc_fields(key, c, "", b, "");
     }
+    skin_list_end(vg, key);
 }
 
-static void style_selected(row_ui *u, int row) {
-    int selected = row == sel;
-    lv_obj_set_style_bg_opa(u->obj, selected ? OPA(0.25) : *row_region(row) ? OPA(0.07) : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_outline_width(u->obj, selected ? 2 : 0, 0);
-}
-
+/* the fields of item i of "rows" (row scroll + i) */
 static void fill_row(int i) {
-    row_ui *u = &rows[i];
     int r = scroll + i;
-    if (r >= g_nch) {
-        lv_obj_add_flag(u->obj, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_remove_flag(u->obj, LV_OBJ_FLAG_HIDDEN);
+    if (i >= MAX_ROWS || r >= g_nch) return;
     const cJSON *ch = g_ch[r];
     long now = (long) time(NULL);
-    int selected = r == sel;
 
     int g = group_starting_at(r);
-    if (g >= 0) {
-        char up[160];
-        upper(up, sizeof(up), group_label(g_grp[g].label));
-        lv_label_set_text(u->glabel, up);
-        lv_obj_remove_flag(u->glabel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_border_width(u->obj, 2, 0);
-        lv_obj_set_style_border_opa(u->obj, OPA(0.6), 0);
-    } else {
-        lv_obj_add_flag(u->glabel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_border_width(u->obj, 0, 0);
-    }
-    style_selected(u, r);
-
-    const char *icon = jstr(ch, "icon");
-    if (strcmp(icon, u->icon_url) != 0) {
-        snprintf(u->icon_url, sizeof(u->icon_url), "%s", icon);
-        lv_obj_add_flag(u->icon, LV_OBJ_FLAG_HIDDEN);
-        ui_image_fetch(u->icon_url, on_icon, u);
-    }
+    skin_item_str(vg, "rows", i, "group", g >= 0 ? group_label(g_grp[g].label) : "");
+    skin_item_int(vg, "rows", i, "sel", r == sel);
+    skin_item_str(vg, "rows", i, "logo", jstr(ch, "icon"));
     int id = (int) jnum(ch, "id");
     const char *region = row_region(r);
     int on = id == g_cur_ch;
+    skin_item_int(vg, "rows", i, "region", *region != 0);
     if (*region) { /* below its channel; the one chosen is marked */
         int chosen = cJSON_IsTrue(jget(ch, "chosen"));
-        lv_label_set_text(u->num, chosen ? LV_SYMBOL_OK : "");
-        lv_label_set_text(u->name, region);
+        skin_item_str(vg, "rows", i, "num", chosen ? LV_SYMBOL_OK : "");
+        skin_item_str(vg, "rows", i, "name", region);
         on = on && chosen;
     } else {
-        lv_label_set_text_fmt(u->num, "%d", id);
+        skin_item_int(vg, "rows", i, "num", id);
         const char *variant = jstr(ch, "variant"); /* region chosen for the channel */
-        lv_label_set_text_fmt(u->name, "%s%s%s", jstr(ch, "name"), *variant ? " \xC2\xB7 " : "", variant);
+        skin_item_fmt(vg, "rows", i, "name", "%s%s%s", jstr(ch, "name"), *variant ? " \xC2\xB7 " : "", variant);
     }
-    lv_obj_set_style_text_color(u->name, lv_color_hex(on ? UI_BLUE : UI_TEXT), 0);
+    skin_item_int(vg, "rows", i, "on", on);
     if (has_regions(r)) {
         char t[64];
         snprintf(t, sizeof(t), _("%d regions"), (int) jnum(ch, "regions"));
-        lv_label_set_text_fmt(u->regions, "%s %s", r == exp_row ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, t);
-        lv_obj_remove_flag(u->regions, LV_OBJ_FLAG_HIDDEN);
+        skin_item_fmt(vg, "rows", i, "regions", "%s %s", r == exp_row ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, t);
     } else {
-        lv_obj_add_flag(u->regions, LV_OBJ_FLAG_HIDDEN);
+        skin_item_str(vg, "rows", i, "regions", "");
     }
+    skin_item_int(vg, "rows", i, "regions.open", r == exp_row);
 
-    if (view_grid) {
-        lv_obj_add_flag(u->nn, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(u->grid, LV_OBJ_FLAG_HIDDEN);
-        fill_grid(u, ch, now, selected);
-    } else {
-        lv_obj_add_flag(u->grid, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(u->nn, LV_OBJ_FLAG_HIDDEN);
-        fill_nownext(u, ch, now);
+    if (view_grid) fill_grid(i, ch, now);
+    else fill_nownext(i, ch, now);
+}
+
+/* the selected row and its programme (now, or else at the start of the window), for skins with a detail panel */
+static void update_detail(void) {
+    static const char *const part[] = {"reg", "rec", "title", "sep1", "sub", "sep2", "plot"};
+    long now = (long) time(NULL);
+    char hm[8], r[32] = "", f[32];
+    ui_fmt_hm(now, hm, sizeof(hm));
+    skin_str(vg, "clock", hm);
+    time_t tt = (time_t) now;
+    struct tm tm;
+    localtime_r(&tt, &tm);
+    skin_fmt(vg, "date", _("%s %02d/%02d"), ui_weekday(tm.tm_wday), tm.tm_mday, tm.tm_mon + 1);
+    const cJSON *ch = g_msg && sel < g_nch ? g_ch[sel] : NULL, *b, *at = NULL;
+    long t = view_grid && (now < win_start || now >= win_start + WIN_DUR) ? win_start : now;
+    cJSON_ArrayForEach(b, jget(ch, "broadcasts"))
+        if (t >= (long) jnum(b, "start") && t < (long) jnum(b, "stop")) at = b;
+    const char *region = ch ? jstr(ch, "region") : "";
+    /* the row of a region: number, name and logo of its channel */
+    const cJSON *of = *region && exp_row >= 0 && exp_row < g_nch ? g_ch[exp_row] : ch;
+    if (of) skin_int(vg, "sel.num", (int) jnum(of, "id"));
+    else skin_str(vg, "sel.num", "");
+    skin_fmt(vg, "sel.name", "%s%s%s", of ? jstr(of, "name") : "", *region ? " \xC2\xB7 " : "", region);
+    skin_str(vg, "sel.logo", of ? jstr(of, "icon") : "");
+    long s0 = at ? (long) jnum(at, "start") : 0, e0 = at ? (long) jnum(at, "stop") : 0;
+    if (at) fmt_range(s0, e0, r, sizeof(r));
+    skin_str(vg, "sel.time", r);
+    skin_int(vg, "sel.progress", at && e0 > s0 && now >= s0 ? (int) ((now < e0 ? now - s0 : e0 - s0) * 1000 / (e0 - s0)) : 0);
+    skin_int(vg, "sel.has", at != NULL);
+    /* (the fields of the description as the rows have them) */
+    static char title[512], sub[512], plot[PLOT_MAX + 8];
+    ui_oneline(title, sizeof(title), at ? jstr(at, "title") : ch ? _("No data") : "", sizeof(title) - 1);
+    ui_oneline(sub, sizeof(sub), at ? jstr(at, "subtitle") : "", sizeof(sub) - 1);
+    ui_oneline(plot, sizeof(plot), at ? jstr(at, "plot") : "", PLOT_MAX);
+    if (!strcmp(sub, title)) sub[0] = 0;
+    if (!strcmp(plot, title) || (*sub && !strcmp(plot, sub))) plot[0] = 0;
+    const char *rec = at ? jstr(at, "rec") : "";
+    const char *val[7] = {at && cJSON_IsTrue(jget(at, "regional")) ? LV_SYMBOL_GPS " " : "",
+                          !*rec ? "" : cJSON_IsTrue(jget(at, "series")) ? LV_SYMBOL_BULLET LV_SYMBOL_BULLET " " : LV_SYMBOL_BULLET " ",
+                          title, *sub ? " \xE2\x80\x94 " : "", sub, *plot ? " \xE2\x80\x94 " : "", plot};
+    for (int i = 0; i < 7; i++) {
+        snprintf(f, sizeof(f), "sel.%s", part[i]);
+        skin_str(vg, f, val[i]);
     }
 }
 
 static void update_header(void) {
+    update_detail();
     const char *gl = "";
     if (g_ngrp) gl = group_label(g_grp[group_at(sel)].label);
     else if (g_msg) gl = group_label(jstr(g_msg, "groupLabel"));
-    lv_label_set_text(hdr_group, gl);
-    lv_label_set_text(view_hint, view_grid ? _("Grid") : _("Now/next"));
+    skin_str(vg, "group", gl);
+    skin_str(vg, "hint.view", view_grid ? _("Grid") : _("Now/next"));
     int regions = g_msg && sel < g_nch && has_regions(sel);
-    lv_label_set_text(long_hint, !regions ? _("OK long: record") : sel == exp_row ? _("OK long: hide regions")
-                                                                                  : _("OK long: show regions"));
+    skin_str(vg, "hint.long", !regions ? _("OK long: record") : sel == exp_row ? _("OK long: hide regions")
+                                                                               : _("OK long: show regions"));
 }
 
 static void update_now_line(void) {
     long now = (long) time(NULL);
-    if (!view_grid || now < win_start || now > win_start + WIN_DUR) {
-        lv_obj_add_flag(now_line, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_set_x(now_line, INFO_W + (int) ((now - win_start) * PROG_W / WIN_DUR));
-    lv_obj_remove_flag(now_line, LV_OBJ_FLAG_HIDDEN);
+    int on = view_grid && now >= win_start && now <= win_start + WIN_DUR;
+    if (on) skin_int(vg, "now.x", (int) ((now - win_start) * g_prog_w / WIN_DUR));
+    skin_int(vg, "now.on", on);
 }
 
 static void render(void) {
-    if (!g_msg) {
-        for (int i = 0; i < ROWS; i++) lv_obj_add_flag(rows[i].obj, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(body_msg, _("Loading programme data \xE2\x80\xA6"));
-        lv_obj_center(body_msg);
-        lv_obj_remove_flag(body_msg, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(body_msg, LV_OBJ_FLAG_HIDDEN);
-        for (int i = 0; i < ROWS; i++) fill_row(i);
+    skin_int(vg, "loading", !g_msg);
+    skin_int(vg, "grid", view_grid);
+    skin_list_begin(vg, "rows");
+    for (int i = 0; g_msg && i < g_rows && scroll + i < g_nch; i++) {
+        if (skin_list_add(vg, "rows", "row") < 0) break;
+        fill_row(i);
     }
-    if (view_grid) {
-        lv_obj_remove_flag(ruler, LV_OBJ_FLAG_HIDDEN);
-        for (int i = 0; i < MARKS; i++) {
-            char hm[8];
-            ui_fmt_hm(win_start + i * 1800L, hm, sizeof(hm));
-            lv_label_set_text(ruler_lbl[i], hm);
-        }
-    } else {
-        lv_obj_add_flag(ruler, LV_OBJ_FLAG_HIDDEN);
+    skin_list_end(vg, "rows");
+    skin_list_begin(vg, "marks");
+    for (int i = 0; view_grid && i < MARKS; i++) {
+        char hm[8];
+        ui_fmt_hm(win_start + i * 1800L, hm, sizeof(hm));
+        int m = skin_list_add(vg, "marks", "mark");
+        skin_item_str(vg, "marks", m, "text", hm);
+        skin_item_int(vg, "marks", m, "x", i * g_prog_w / MARKS);
     }
+    skin_list_end(vg, "marks");
     update_now_line();
     update_header();
 }
 
-/* only the selection changes: redo two rows */
+/* only the selection changes: two rows */
 static void update_selection(int old) {
-    for (int i = 0; i < ROWS; i++) {
+    for (int i = 0; i < g_rows; i++) {
         int r = scroll + i;
-        if (r != old && r != sel) continue;
-        if (view_grid) fill_row(i); /* active programme becomes brighter */
-        else if (r < g_nch) style_selected(&rows[i], r);
+        if ((r == old || r == sel) && r < g_nch) skin_item_int(vg, "rows", i, "sel", r == sel);
     }
     update_header();
+}
+
+/* the skin was built (at the start, and when another one is chosen): its numbers, and all drawn by them */
+static void on_built(skin_view *v, void *user) {
+    (void) user;
+    int rows = skin_param(v, "rows", 10);
+    g_rows = rows < 1 ? 1 : rows > MAX_ROWS ? MAX_ROWS : rows;
+    g_prog_w = skin_param(v, "prog_w", 1500);
+    if (!vg) return;
+    clamp_scroll();
+    render();
+}
+
+void epg_init(const epg_actions *a) {
+    act = *a;
+    vg = skin_view_new("guide", lv_screen_active(), on_built, NULL);
 }
 
 /* ---------------- Group selection ---------------- */
 
 static void popup_render(void) {
-    lv_obj_clean(pop_list);
     int cur = group_at(sel);
+    skin_list_begin(vg, "groups");
     for (int i = 0; i < g_ngrp; i++) {
-        lv_obj_t *it = ui_box(pop_list, UI_BLUE, i == popup_idx ? OPA(0.25) : LV_OPA_TRANSP, 0);
-        lv_obj_set_size(it, lv_pct(50), LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(it, 32, 0);
-        lv_obj_set_style_pad_ver(it, 12, 0);
-        lv_obj_t *l = ui_label(it, 26, 0, i == cur ? UI_BLUE : UI_TEXT);
-        lv_obj_set_width(l, lv_pct(100));
-        ui_label_dots(l);
-        lv_label_set_text(l, group_label(g_grp[i].label));
+        int k = skin_list_add(vg, "groups", "group");
+        skin_item_str(vg, "groups", k, "label", group_label(g_grp[i].label));
+        skin_item_int(vg, "groups", k, "sel", i == popup_idx);
+        skin_item_int(vg, "groups", k, "cur", i == cur);
     }
-    lv_obj_update_layout(pop);
-    lv_obj_t *it = lv_obj_get_child(pop_list, popup_idx);
-    if (it) lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF);
+    skin_list_end(vg, "groups");
+    skin_item_show(vg, "groups", popup_idx);
 }
 
 static void popup_move(int d) {
     int n = popup_idx + d;
     if (n < 0 || n >= g_ngrp) return;
-    lv_obj_t *o = lv_obj_get_child(pop_list, popup_idx);
-    if (o) lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    skin_item_int(vg, "groups", popup_idx, "sel", 0);
     popup_idx = n;
-    o = lv_obj_get_child(pop_list, popup_idx);
-    if (o) {
-        lv_obj_set_style_bg_opa(o, OPA(0.25), 0);
-        lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
-    }
+    skin_item_int(vg, "groups", popup_idx, "sel", 1);
+    skin_item_show(vg, "groups", popup_idx);
 }
 
 static void popup_show(void) {
     if (!g_ngrp) return;
     popup = 1;
     popup_idx = group_at(sel);
-    lv_obj_remove_flag(pop, LV_OBJ_FLAG_HIDDEN);
+    skin_int(vg, "popup", 1);
     popup_render();
 }
 
 static void popup_hide(void) {
     popup = 0;
-    lv_obj_add_flag(pop, LV_OBJ_FLAG_HIDDEN);
+    skin_int(vg, "popup", 0);
 }
 
 /* ---------------- Navigation ---------------- */
@@ -756,7 +506,7 @@ static void move_up(void) {
     if (sel <= 0) return;
     int old = sel--;
     if (sel < scroll) {
-        scroll = scroll - ROWS > 0 ? scroll - ROWS : 0;
+        scroll = scroll - g_rows > 0 ? scroll - g_rows : 0;
         render();
     } else {
         update_selection(old);
@@ -766,9 +516,9 @@ static void move_up(void) {
 static void move_down(void) {
     if (!g_msg || sel >= g_nch - 1) return;
     int old = sel++;
-    if (sel >= scroll + ROWS) {
-        int smax = g_nch - ROWS > 0 ? g_nch - ROWS : 0;
-        scroll = scroll + ROWS < smax ? scroll + ROWS : smax;
+    if (sel >= scroll + g_rows) {
+        int smax = g_nch - g_rows > 0 ? g_nch - g_rows : 0;
+        scroll = scroll + g_rows < smax ? scroll + g_rows : smax;
         render();
     } else {
         update_selection(old);
@@ -776,17 +526,17 @@ static void move_down(void) {
 }
 
 static void page_up(void) {
-    sel = sel - ROWS > 0 ? sel - ROWS : 0;
-    scroll = scroll - ROWS > 0 ? scroll - ROWS : 0;
+    sel = sel - g_rows > 0 ? sel - g_rows : 0;
+    scroll = scroll - g_rows > 0 ? scroll - g_rows : 0;
     render();
 }
 
 static void page_down(void) {
     if (!g_msg) return;
     int max = g_nch - 1;
-    sel = sel + ROWS < max ? sel + ROWS : max;
-    int smax = g_nch - ROWS > 0 ? g_nch - ROWS : 0;
-    scroll = scroll + ROWS < smax ? scroll + ROWS : smax;
+    sel = sel + g_rows < max ? sel + g_rows : max;
+    int smax = g_nch - g_rows > 0 ? g_nch - g_rows : 0;
+    scroll = scroll + g_rows < smax ? scroll + g_rows : smax;
     render();
 }
 
@@ -808,7 +558,7 @@ static void toggle_regions(void) {
     scroll = sel - top;
     /* all of them on the page if they fit on it, otherwise from the channel on */
     int below = exp_row >= 0 ? cJSON_GetArraySize(g_reg) : 0;
-    if (sel + below >= scroll + ROWS) scroll = below < ROWS ? sel + below - ROWS + 1 : sel;
+    if (sel + below >= scroll + g_rows) scroll = below < g_rows ? sel + below - g_rows + 1 : sel;
     clamp_scroll();
     mt_log("[epg] regions of channel %d %s (%d)", id, exp_row >= 0 ? "shown" : "hidden", below);
     render();
@@ -850,12 +600,12 @@ void epg_open(int current_channel) {
         int idx = find_row(current_channel, last_group);
         if (idx >= 0) {
             sel = idx;
-            scroll = idx - ROWS / 2;
+            scroll = idx - g_rows / 2;
             clamp_scroll();
         }
     }
     if (act.request) act.request(win_start, WIN_DUR);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN);
+    skin_show(vg, 1);
     render();
 }
 
@@ -863,7 +613,7 @@ void epg_close(void) {
     if (!vis) return;
     vis = 0;
     popup_hide();
-    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
+    skin_show(vg, 0);
 }
 
 int epg_visible(void) { return vis; }
@@ -906,7 +656,7 @@ void epg_on_grid(cJSON *msg) {
         }
     if (idx >= 0) {
         sel = idx;
-        scroll = keep ? idx - keep_top : idx - ROWS / 2;
+        scroll = keep ? idx - keep_top : idx - g_rows / 2;
     }
     clamp_scroll();
     mt_log("[epg] %d rows, %d groups, window from %ld", g_nch, g_ngrp, (long) jnum(msg, "start"));
@@ -988,23 +738,19 @@ int epg_ok_long(void) {
 int epg_pointer(int ev, int x, int y) {
     if (!vis) return 0;
     if (popup) {
-        int n = (int) lv_obj_get_child_count(pop_list);
-        for (int i = 0; i < n; i++) {
-            if (!ui_hit(lv_obj_get_child(pop_list, i), x, y)) continue;
+        int i = skin_item_at(vg, "groups", x, y);
+        if (i >= 0) {
             if (i != popup_idx) popup_move(i - popup_idx);
             if (ev == PTR_UP) {
                 popup_hide();
                 to_group(i);
             }
-            break;
         }
         return 1;
     }
     if (!g_msg) return 1;
-    int ri = -1;
-    for (int i = 0; i < ROWS; i++)
-        if (scroll + i < g_nch && ui_hit(rows[i].obj, x, y)) ri = i;
-    if (ri < 0) return 1;
+    int ri = skin_item_at(vg, "rows", x, y);
+    if (ri < 0 || ri >= MAX_ROWS || scroll + ri >= g_nch) return 1;
     int r = scroll + ri;
     if (r != sel) {
         int old = sel;
@@ -1012,25 +758,22 @@ int epg_pointer(int ev, int x, int y) {
         update_selection(old);
     }
     if (ev != PTR_UP) return 1;
-    if (x < INFO_W) {
-        if (has_regions(sel) && ui_hit(rows[sel - scroll].regions, x, y)) toggle_regions();
+    if (!ui_hit(skin_item_obj(vg, "rows", ri, "prog"), x, y)) {
+        if (has_regions(sel) && ui_hit(skin_item_obj(vg, "rows", ri, "regions"), x, y)) toggle_regions();
         else select_channel();
         return 1;
     }
     /* programme under the pointer */
     double ev_id = 0;
-    row_ui *u = &rows[ri];
     if (view_grid) {
-        lv_obj_update_layout(u->grid); /* cells just recreated (selection change) */
-        int n = (int) lv_obj_get_child_count(u->grid);
-        for (int k = 0; k < n; k++) {
-            lv_obj_t *c = lv_obj_get_child(u->grid, k);
-            if (ui_hit(c, x, y) && lv_obj_get_user_data(c)) ev_id = (double) (intptr_t) lv_obj_get_user_data(c);
-        }
+        char key[40];
+        snprintf(key, sizeof(key), "rows.%d.cells", ri);
+        int c = skin_item_at(vg, key, x, y);
+        if (c >= 0 && c < cell_n[ri]) ev_id = cell_id[ri][c];
     } else {
         lv_area_t a;
-        lv_obj_get_coords(u->obj, &a);
-        ev_id = y - a.y1 < ROW_H / 2 ? u->now_id : u->next_id;
+        lv_obj_get_coords(skin_item_obj(vg, "rows", ri, NULL), &a);
+        ev_id = y < (a.y1 + a.y2 + 1) / 2 ? row_now_id[ri] : row_next_id[ri]; /* the upper line, the lower one */
     }
     if (ev_id > 0 && act.record) act.record(ch_id(sel), sel_region(), ev_id);
     else select_channel();
@@ -1051,6 +794,7 @@ void epg_tick(void) {
     last_tick = t;
     /* progress, change of the current programme, now line */
     if (g_msg && !view_grid)
-        for (int i = 0; i < ROWS; i++) fill_row(i);
+        for (int i = 0; i < g_rows; i++) fill_row(i);
     update_now_line();
+    update_detail();
 }

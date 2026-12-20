@@ -1,0 +1,124 @@
+{
+ "type": "box",
+ "style": "dl_rbox",
+ "w": 1300,
+ "flow": "column",
+ "align": "center",
+ "children": [
+  {
+   "type": "box",
+   "w": "100%",
+   "h": 96,
+   "children": [
+    {
+     "type": "image",
+     "src": "{ch.logo}",
+     "w": 100,
+     "h": 56,
+     "align": "left_mid",
+     "x": 32
+    },
+    {
+     "type": "label",
+     "style": "dl_head",
+     "text": "{ch.num}  {ch.name}",
+     "align": "left_mid",
+     "x": 152,
+     "visible": "!loading"
+    },
+    {
+     "type": "label",
+     "style": "dl_head",
+     "text": "{@Loading …}",
+     "align": "left_mid",
+     "x": 152,
+     "visible": "loading"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "dl_rline",
+   "w": "100%",
+   "h": 1
+  },
+  {
+   "type": "box",
+   "style": "dl_rlist",
+   "w": "100%",
+   "flow": "column",
+   "children": [
+    {
+     "type": "list",
+     "items": "rows",
+     "templates": {
+      "row": {
+       "type": "box",
+       "style": "dl_row",
+       "w": "100%",
+       "h": 64,
+       "states": {
+        "focused": "sel"
+       },
+       "children": [
+        {
+         "type": "label",
+         "style": "dl_time",
+         "text": "{time}",
+         "align": "left_mid",
+         "x": 32
+        },
+        {
+         "type": "rich",
+         "style": "dl_rtitle",
+         "spans": [
+          {
+           "text": "{reg}",
+           "style": "dl_reg"
+          },
+          {
+           "text": "{rec}",
+           "style": "dl_rec"
+          },
+          {
+           "text": "{title}"
+          },
+          {
+           "text": "{sep1}{sub}",
+           "style": "dl_sub"
+          }
+         ],
+         "w": 1026,
+         "align": "left_mid",
+         "x": 242
+        }
+       ]
+      }
+     },
+     "w": "100%",
+     "flow": "column"
+    },
+    {
+     "type": "label",
+     "style": "dl_empty",
+     "text": "{@No programme data}",
+     "visible": "empty"
+    }
+   ]
+  },
+  {
+   "type": "box",
+   "style": "dl_foot",
+   "w": "100%",
+   "h": 50,
+   "children": [
+    {
+     "type": "label",
+     "style": "dl_hint",
+     "text": "{@Up/down select        OK record / cancel        Back close}",
+     "align": "center"
+    }
+   ]
+  }
+ ]
+}

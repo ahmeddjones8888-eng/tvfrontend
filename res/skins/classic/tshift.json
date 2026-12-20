@@ -1,0 +1,8 @@
+{
+  "type": "box", "style": "panel tshift", "align": "top_right", "x": -60, "y": 60,
+  "flow": "column", "cross": "end", "track": "end",
+  "children": [
+    {"type": "label", "style": "ts_l1", "text": "{l1}"},
+    {"type": "label", "style": "ts_l2", "text": "{l2}"}
+  ]
+}
