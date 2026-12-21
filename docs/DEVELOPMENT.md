@@ -19,7 +19,7 @@ installation and usage are in the [README](../README.md).
 * Channel banner: number, name, logo, now/next with progress, clock, video/audio track info
 * Channel list/EPG: now/next and 3-hour grid, all groups, group selection
 * Audio track selection (remembered per channel) and subtitles (teletext 777, DVB) via yellow
-* Regional variants of a channel (tvheadend-ng: `variants`, `variant` = the default of tvh and
+* Regional variants of a channel (tvheadend fork: `variants`, `variant` = the default of tvh and
   `variantEventsUpdated` of the channel): "Region" in the yellow menu, remembered per channel
   (`variant.<number>`), sent as `variant` with the subscription. tvh sends the programmes that differ
   from the default once (`getVariantEvents`); `tvsrc.c` builds the schedule of the region chosen from
@@ -27,7 +27,7 @@ installation and usage are in the [README](../README.md).
   show. OK long on such a channel in the guide shows a row for each region below it (`tvsrc_regions`),
   what all of them have dimmed; OK on a row switches to the region, OK long records from it. Recordings and series carry the region. If tvh cannot deliver it, it sends another one and
   names it at the start (`sourceinfo.variant`), TVF shows a hint
-* All services (Blue long in the channel list, `svclist.c`, `svcsrc.c`; tvheadend-ng: HTSP `getServices` and
+* All services (Blue long in the channel list, `svclist.c`, `svcsrc.c`; tvheadend fork: HTSP `getServices` and
   the bouquets): orbital position or network (Blue), grouping (Yellow), kind (Red), filters and "make a
   channel" (Green). A service plays as `htsp://host:port/s/<uuid>`. The view is kept in the prefs (`svc.view`).
   Any other tvheadend refuses the request; the list then says so

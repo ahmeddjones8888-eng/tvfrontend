@@ -46,11 +46,11 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   "Traffic announcements of other stations" (default: switch over). With "Volume of traffic
   announcements" (+2 to +10 steps, default unchanged) TVF turns the volume up by so many steps
   while an announcement is on, and down again after it. The steps are presses of the volume
-  keys: with the sound at an external device over ARC the TV cannot tell whether it took them. It needs a tvheadend that
-  gives the service ids of the channels (the tvheadend fork, hctlnet/tvheadend#24).
+  keys: with the sound at an external device over ARC the TV cannot tell whether it took them.
+  Switching to the other station needs our tvheadend fork ([below](#tvheadend-plain-or-our-fork)).
   DAB+ without loss: the AAC of DAB+ (frames of 960 samples) plays neither on the TV nor right
   in every player. tvheadend can pass it on as FLAC with a transcode profile whose source audio
-  codec is "AAC with frames of 960 samples" (in the tvheadend fork with "DAB+ audio" set to
+  codec is "AAC with frames of 960 samples" (in our tvheadend fork with "DAB+ audio" set to
   AAC-LC and LATM); name that profile in the setting *Profile for radio*, and TVF plays radio
   channels through it and decodes the FLAC itself.
 - **Skins**: how the screens look and how they are laid out comes from files, not from code
@@ -79,10 +79,11 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
   not pass AC-4 on over HTSP the channel then plays over HTTP, without timeshift, teletext and subtitles.
 - **Regional variants** of a channel (ORF 2, the German third programmes) as a choice within the channel
   instead of many channels, remembered per channel; regional programmes are marked in the guide,
-  which shows all regions one below the other on request (needs tvheadend-ng, see below).
+  which shows all regions one below the other on request (needs our tvheadend fork, [below](#tvheadend-plain-or-our-fork)).
 - **All services** of the server, not only the channels made from them: by orbital position or network,
   grouped by provider, bouquet, name, transponder or programme type, filtered by kind, encryption and
-  language. OK plays a service, and it can be made a channel from the list (needs tvheadend-ng, see below).
+  language. OK plays a service, and it can be made a channel from the list (needs our tvheadend fork,
+  [below](#tvheadend-plain-or-our-fork)).
 - **HbbTV** (red button) in a built-in browser, as on a regular HbbTV TV.
 - **Magic Remote**: pointer and scroll wheel, long-press actions.
 - **Phone as remote**: works with the remote app Kore on iOS and Android – TVF shows up
@@ -130,16 +131,32 @@ A firmware update can therefore break parts of it.
 **Currently tested on the LG OLED G4 (OLED77G4, webOS 25 and 26) and the LG OLED C8 (OLED77C8,
 webOS 4.4).** Other models and webOS versions are untested.
 
-The regional variants and the list of all services need **tvheadend-ng**, a development branch of
-our tvheadend fork that is not published yet. With any other tvheadend everything else works; the list
-then only says that the server does not offer it.
+## tvheadend: plain or our fork
+
+TVF works with a plain TVheadend 4.3 or newer. Some of it needs the `main` branch of our fork,
+[hctlnet/tvheadend](https://github.com/hctlnet/tvheadend): current upstream tvheadend with our
+additions, built like tvheadend itself. With another tvheadend everything else works the same:
+
+| Needs our fork | With a plain tvheadend |
+|---|---|
+| Regional variants of a channel as a choice within it, the regions in the guide | each region stays a channel of its own |
+| The list of all services and bouquets | the list says that the server does not offer it |
+| RadioText, RT+ and programme type of DVB radio stations that send their RDS inside the audio (MPEG audio, AAC) or in text sections | only RDS on a PID of its own |
+| DAB radio from satellite: dynamic label, DL Plus, slideshow, traffic announcements, DAB+ without loss as FLAC | no DAB radio |
+| Traffic announcements of other stations: switching to the station that carries them | no switching |
+| Dolby AC-4 tracks over HTSP | over HTTP, without timeshift, teletext and subtitles |
+| Instant zapping from muxes kept warm ([6.](#6-faster-channel-switching-optional)) | the picture comes with the next keyframe |
+| HbbTV stream events (the subtitles of ARD's and ORF's HbbTV players) | no stream events |
+| "Decryption failed" and a red "NO KEY" when a scrambled channel gets no key | "not responding" |
+| The HbbTV proxy per channel in an *internal* channel tag | a *private* tag, which other clients of the user show as a group |
 
 ## What you need
 
 - An LG webOS TV with Developer Mode.
 - A PC with the [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-installation)
   (`ares-*` commands, needs Node.js).
-- A **TVheadend 4.3 or newer** server and a tvheadend user for the TV.
+- A **TVheadend 4.3 or newer** server and a tvheadend user for the TV; some features need our fork
+  ([tvheadend: plain or our fork](#tvheadend-plain-or-our-fork)).
 - To build TVF yourself: a Linux PC with the webOS toolchain (see below).
 
 ## Install
