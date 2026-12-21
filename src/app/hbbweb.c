@@ -527,6 +527,7 @@ int hbbweb_key(int key) {
     if (vk && wants(vk)) {
         S.pending_red = 0; /* user interaction has begun */
         S.autostart = 0;   /* from now on as if opened with Red */
+        S.red_replayed_at = 0; /* (what ends now, the user ended) */
         webr_key(vk);
         return 1;
     }
@@ -547,7 +548,7 @@ int hbbweb_pointer(int ev, int x, int y) {
     if (S.waiting || !S.visible || S.bg || !S.pointer) return 0;
     S.ptr_x = x * (double) PAGE_W / SCREEN_W;
     S.ptr_y = y * (double) PAGE_H / SCREEN_H;
-    if (ev != PTR_MOVE) S.pending_red = S.autostart = 0; /* user interaction has begun */
+    if (ev != PTR_MOVE) S.pending_red = S.autostart = S.red_replayed_at = 0; /* user interaction has begun */
     webr_pointer(ev == PTR_DOWN ? "down" : ev == PTR_UP ? "up" : "move", S.ptr_x, S.ptr_y);
     return 1;
 }

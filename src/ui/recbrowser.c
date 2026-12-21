@@ -144,6 +144,19 @@ static void ensure_visible(void) {
     if (scroll < 0) scroll = 0;
 }
 
+/* a recording while the list is grouped */
+typedef struct {
+    const char *title;
+    const cJSON *item;
+    int pos; /* in the list of tvrec */
+} titled;
+
+static int cmp_titled(const void *a, const void *b) {
+    const titled *x = a, *y = b;
+    int c = strcmp(x->title, y->title);
+    return c ? c : x->pos - y->pos;
+}
+
 static void rebuild(void) {
     char prev[300];
     row_key(sel < nrows ? &rows[sel] : NULL, prev, sizeof(prev));
@@ -168,54 +181,54 @@ static void rebuild(void) {
                 r->nitems = nt;
             }
         }
-        char *used = calloc((size_t) (nrec ? nrec : 1), 1);
-        for (int i = 0; used && i < nrec; i++) {
-            if (used[i]) continue;
-            const cJSON *a = cJSON_GetArrayItem(recs, i);
-            const char *t = rec_title(a);
-            int cnt = 0;
-            for (int k = i; k < nrec; k++)
-                if (!used[k] && !strcmp(rec_title(cJSON_GetArrayItem(recs, k)), t)) cnt++;
-            const cJSON **items = calloc((size_t) cnt, sizeof(*items));
-            int m = 0;
-            for (int k = i; items && k < nrec; k++) {
-                if (!used[k] && !strcmp(rec_title(cJSON_GetArrayItem(recs, k)), t)) {
-                    used[k] = 1;
-                    items[m++] = cJSON_GetArrayItem(recs, k);
-                }
-            }
+        /* sorted by title, one title is a run; it is listed where its first recording is */
+        titled *by = calloc((size_t) nrec + 1, sizeof(*by));
+        int *run = calloc((size_t) nrec + 1, sizeof(*run)); /* of the first recording of a title: its run + 1 */
+        int n = 0;
+        const cJSON *rec;
+        cJSON_ArrayForEach(rec, recs) {
+            if (!by || n >= nrec) break;
+            by[n] = (titled){rec_title(rec), rec, n};
+            n++;
+        }
+        if (n > 1) qsort(by, (size_t) n, sizeof(*by), cmp_titled);
+        for (int i = 0; run && i < n; i++)
+            if (!i || strcmp(by[i].title, by[i - 1].title) != 0) run[by[i].pos] = i + 1;
+        for (int i = 0; run && i < n; i++) {
+            if (!run[i]) continue;
+            const titled *g = &by[run[i] - 1];
+            int m = 1;
+            while (g + m < by + n && !strcmp(g[m].title, g->title)) m++;
             if (in_folder) {
-                if (strcmp(t, folder) != 0) {
-                    free(items);
-                    continue;
-                }
+                if (strcmp(g->title, folder) != 0) continue;
                 in_folder_found = 1;
                 for (int k = 0; k < m; k++) {
                     row_t *r = add_row(&cap);
                     if (!r) break;
                     r->type = R_REC;
-                    r->item = items[k];
+                    r->item = g[k].item;
                 }
-                free(items);
                 continue;
             }
+            const cJSON **items = m > 1 ? calloc((size_t) m, sizeof(*items)) : NULL;
             row_t *r = add_row(&cap);
             if (!r) {
                 free(items);
                 break;
             }
-            if (m > 1) {
+            r->type = R_REC;
+            r->item = g->item;
+            if (items) {
+                for (int k = 0; k < m; k++) items[k] = g[k].item;
                 r->type = R_FOLDER;
-                snprintf(r->title, sizeof(r->title), "%s", t);
+                r->item = NULL;
+                snprintf(r->title, sizeof(r->title), "%s", g->title);
                 r->items = items;
                 r->nitems = m;
-            } else {
-                r->type = R_REC;
-                r->item = items ? items[0] : a;
-                free(items);
             }
         }
-        free(used);
+        free(by);
+        free(run);
         if (in_folder && !in_folder_found) { /* folder has become empty */
             in_folder = 0;
             folder[0] = 0;

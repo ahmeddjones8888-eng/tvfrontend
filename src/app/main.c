@@ -49,6 +49,7 @@
 #include "subs.h"
 #include "sidedata.h"
 #include "pmtinfo.h"
+#include "ta.h"
 #include "tshift.h"
 #include "ttx.h"
 #include "info.h"
@@ -119,6 +120,7 @@ typedef struct {
     int side_local; /* HTSP subscription: teletext, subtitles, AIT from sidedata.c (IPTV: none of these) */
     uint32_t hbb_pre_at; /* preload the channel's HbbTV app from then on (dwelling), 0 = done */
     int hbb_auto_done;   /* "HbbTV first": channel's app already started automatically */
+    int hbb_user;        /* the app was opened with Red, or took a key: the user is in it */
     int hbb_ait_late;    /* that start found no AIT yet: once more when it comes */
     /* Magic Remote: pointer visible (webOS reports show/hide as a
      * scancode). Then the click at the pointer position counts; an OK key that
@@ -676,55 +678,43 @@ static void radio_update(void) {
  * station carries says so in its RDS (EON, the PI of that one; libdvbdab
  * 2.12 for DAB). With "radio.ta" = switch TVF plays the channel of that one
  * (tvh fork: the service ids of the channels) for it, and the first one
- * again when its own TA went off - or did not come on within TA_WAIT_MS.
- * Another channel tuned meanwhile ends it without going back. The previous
- * channel stays what it was. */
-#define TA_WAIT_MS 10000
-#define TA_AGAIN_MS 300000 /* after going back without a TA seen there: not again to the same one for so long */
+ * again when its own TA went off - or did not come on within TA_WAIT_MS
+ * (ta.c). Another channel tuned meanwhile ends it without going back. The
+ * previous channel stays what it was. */
 static int g_ta_switch;
-static struct {
-    int from, to, seen;
-    unsigned pi, done_pi;
-    uint32_t at, done_at, done_for;
-} ta;
+static ta_state ta;
 
 static void ta_update(void) {
     if (!g_ta_switch) return;
-    uint32_t now = SDL_GetTicks();
-    if (ta.to) {
-        if (app.channel != ta.to) {
-            mt_log("[app] traffic announcement: channel %d tuned meanwhile, not going back", app.channel);
-            ta.to = 0;
-            return;
-        }
-        int t = sidedata_traffic();
-        if (t & 1) ta.seen = 1;
-        if ((ta.seen && !(t & 1)) || (!ta.seen && now - ta.at >= TA_WAIT_MS)) {
-            mt_log("[app] traffic announcement on %d %s: back to %d", ta.to, ta.seen ? "over" : "not seen", ta.from);
-            ta.done_pi = ta.pi;
-            ta.done_at = now;
-            ta.done_for = ta.seen ? TA_WAIT_MS : TA_AGAIN_MS;
-            ta.to = 0;
-            tvsrc_tune_keep_last(ta.from);
-        }
-        return;
+    ta_input in = {.now = SDL_GetTicks(), .channel = app.channel};
+    in.recording = recplay_active();
+    in.live = app.url[0] && !app.background;
+    in.radio = tvsrc_channel_radio(app.channel);
+    in.paused = player_paused(app.pl);
+    in.shifted = tshift_active();
+    in.hbbtv = app.hbbtv_live_off || (app.hbb_user && hbbweb_active());
+    in.ta = sidedata_traffic() & 1;
+    in.other_pi = sidedata_other_traffic();
+    in.other_channel = in.other_pi ? tvsrc_channel_by_sid(in.other_pi) : 0;
+    switch (ta_tick(&ta, &in)) {
+    case TA_GO: {
+        char name[128] = "", msg[256];
+        tvsrc_channel_meta(ta.to, name, sizeof(name), NULL, 0);
+        mt_log("[app] traffic announcement at PI %04X: switching from %d to %d %s", ta.pi, ta.from, ta.to, name);
+        snprintf(msg, sizeof(msg), _("Traffic announcement on %s"), name);
+        osd_message(msg, 4000, 0);
+        tvsrc_tune_keep_last(ta.to);
+        break;
     }
-    unsigned pi = sidedata_other_traffic();
-    if (!pi || !app.url[0] || app.background || recplay_active() || !tvsrc_channel_radio(app.channel)) return;
-    if (pi == ta.done_pi && now - ta.done_at < ta.done_for) return; /* just back from it */
-    int ch = tvsrc_channel_by_sid(pi);
-    if (!ch || ch == app.channel) return;
-    char name[128] = "", msg[256];
-    tvsrc_channel_meta(ch, name, sizeof(name), NULL, 0);
-    mt_log("[app] traffic announcement at PI %04X: switching from %d to %d %s", pi, app.channel, ch, name);
-    ta.from = app.channel;
-    ta.to = ch;
-    ta.seen = 0;
-    ta.at = now;
-    ta.pi = pi;
-    snprintf(msg, sizeof(msg), _("Traffic announcement on %s"), name);
-    osd_message(msg, 4000, 0);
-    tvsrc_tune_keep_last(ch);
+    case TA_BACK:
+        mt_log("[app] traffic announcement on %d %s: back to %d", app.channel, ta.seen ? "over" : "not seen", ta.from);
+        tvsrc_tune_keep_last(ta.from);
+        break;
+    case TA_LEFT:
+        mt_log("[app] traffic announcement: channel %d tuned meanwhile, not going back", app.channel);
+        break;
+    case TA_NONE: break;
+    }
 }
 
 /* The volume of a traffic announcement ("radio.ta_volume": steps up, 0 =
@@ -1097,7 +1087,7 @@ static void on_play(const tvsrc_play_info *p) {
     /* (another region of the channel is another service, with its own app) */
     int other_service = ch != app.channel || strcmp(p->variant, app.variant);
     if (other_service) hbbweb_close("channel change"); /* also a preloaded app */
-    if (other_service) app.hbb_auto_done = app.hbb_ait_late = 0;
+    if (other_service) app.hbb_auto_done = app.hbb_ait_late = app.hbb_user = 0;
     if (other_service || !app.hbb_pre_at) app.hbb_pre_at = SDL_GetTicks() + HBB_PRELOAD_MS;
     if (ch != app.channel) info_close(); /* was showing the old channel */
     if (ch != app.channel || strcmp(p->variant, app.variant)) app.variant_told = 0;
@@ -1484,7 +1474,10 @@ static void on_key(int key) {
         settings_key(key);
         return;
     }
-    if (!app.key_to_tvf && !tvf_overlay() && hbbweb_active() && hbbweb_key(key)) return;
+    if (!app.key_to_tvf && !tvf_overlay() && hbbweb_active() && hbbweb_key(key)) {
+        app.hbb_user = 1;
+        return;
+    }
     if (subs_adjusting() && subs_adjust_key(key)) return;
     if (aoff_adjusting && aoff_key(key)) return;
     if (choice_visible() && choice_key(key)) return;
@@ -1573,7 +1566,10 @@ static void on_key(int key) {
     case KEY_YELLOW: open_audio_menu(); break;
     case KEY_RED: /* the broadcaster's HbbTV in our own renderer */
         if (recplay_active()) break;
-        if (app.side_local && hbbweb_open(app.channel, app.chname, hbbtv_rewrites())) osd_hide();
+        if (app.side_local && hbbweb_open(app.channel, app.chname, hbbtv_rewrites())) {
+            app.hbb_user = 1;
+            osd_hide();
+        }
         else osd_message(_("No HbbTV for this channel"), 3000, 0);
         break;
     case KEY_GREEN:
@@ -2314,6 +2310,7 @@ static void on_debug(const char *c) {
 static void go_background(const char *why) {
     if (app.background) return;
     app.background = 1;
+    sidedata_traffic_lost();
     reset_keys();
     mt_log("[app] background (%s): playback stopped", why);
     /* the HbbTV app ends like on an input change of the TV; its media server
@@ -3139,6 +3136,7 @@ int main(int argc, char *argv[]) {
                         mt_log("[app] %s for %d s - reconnecting", rs.first_frame ? "picture frozen" : "no picture",
                                rs.picture_age_ms / 1000);
                     app.stalled = stalled;
+                    sidedata_traffic_lost();
                     int wait = app.retries < 4 ? 1000 << app.retries : 10000;
                     app.retry_at = nowt + (uint32_t) wait;
                 } else if ((int32_t) (nowt - app.retry_at) >= 0) {
@@ -3223,6 +3221,7 @@ int main(int argc, char *argv[]) {
     hbbweb_close("exit");
     hbbmedia_stop_all();
     hbbmedia_flush(1500);
+    pmtinfo_set_callback(NULL); /* a lookup on its way has no player to tell any more */
     player_destroy(app.pl);
     ta_volume_exit(); /* (takes 250 ms a step: not before the decoder is free) */
     ui_shutdown();

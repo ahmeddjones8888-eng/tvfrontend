@@ -58,6 +58,13 @@ static struct {
     time_t at;
 } lastpos;
 
+/* the last position sent that was not answered before the connection went */
+static struct {
+    char uuid[40];
+    double pos;
+    int ended;
+} unsent;
+
 /* ---------------- Helpers ---------------- */
 
 static const char *jstr(const cJSON *o, const char *k) {
@@ -283,14 +290,29 @@ static void send_list(int timers) {
 
 void tvrec_init(const tvrec_cfg *c) { cfg = *c; }
 
+static void timer_result(const char *action, int ok, const char *err, int channel,
+                         void (*done)(void *, int, const char *), void *user);
+
+void tvrec_lost(void) {
+    for (size_t i = 0; i < sizeof(pend) / sizeof(pend[0]); i++) {
+        pending p = pend[i];
+        if (!p.seq) continue;
+        pend[i].seq = 0; /* (the caller may ask for something new) */
+        if (p.kind == 'a') {
+            timer_result(p.action, 0, "connection lost", p.channel, p.done, p.user);
+        } else {
+            snprintf(unsent.uuid, sizeof(unsent.uuid), "%s", p.uuid);
+            unsent.pos = p.pos;
+            unsent.ended = p.ended;
+        }
+    }
+}
+
 void tvrec_clear(void) {
     for (int i = 0; i < nents; i++) cJSON_Delete(ents[i].m);
     nents = 0;
     nautos = 0;
-    /* replies on the old connection will not arrive any more */
-    for (size_t i = 0; i < sizeof(pend) / sizeof(pend[0]); i++) {
-        pend[i].seq = 0;
-    }
+    tvrec_lost();
 }
 
 static void put_entry(const cJSON *m, int merge) {
@@ -487,6 +509,7 @@ void tvrec_action(const char *action, uint32_t ev, uint32_t timer, const char *a
 }
 
 static void save_position(const char *uuid, double pos, int ended) {
+    if (!strcmp(uuid, unsent.uuid)) unsent.uuid[0] = 0; /* this one is newer */
     entry *e = find_uuid(uuid);
     if (!e) return;
     if (ended) pos = 0;
@@ -583,6 +606,12 @@ void tvrec_request_list(int timers) {
 }
 
 void tvrec_poll(int synced) {
+    if (synced && unsent.uuid[0]) {
+        char uuid[40];
+        snprintf(uuid, sizeof(uuid), "%s", unsent.uuid);
+        unsent.uuid[0] = 0;
+        save_position(uuid, unsent.pos, unsent.ended);
+    }
     if (!dirty || !synced) return;
     time_t now = time(NULL);
     if (sched_ch && now <= sched_until && cfg.schedule) {

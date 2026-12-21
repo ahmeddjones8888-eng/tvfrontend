@@ -46,6 +46,12 @@ static void mark(int i, int on) {
     if (i >= 0 && i < n_opt) lv_obj_set_style_bg_opa(rows[i], on ? OPA(0.25) : LV_OPA_TRANSP, 0);
 }
 
+/* the box scrolls, not the list in it; with the first row the title shows too */
+static void scroll_to_sel(void) {
+    if (idx == 0) lv_obj_scroll_to_y(box, 0, LV_ANIM_OFF);
+    else lv_obj_scroll_to_view_recursive(rows[idx], LV_ANIM_OFF);
+}
+
 void choice_open(const char *title, const char *const *labels, int n, int checked, int sel, choice_cb cb, void *user) {
     int marks[CHOICE_MAX] = {0};
     if (checked >= 0 && checked < CHOICE_MAX) marks[checked] = 1;
@@ -84,7 +90,7 @@ void choice_open_multi(const char *title, const char *const *labels, int n, cons
     lv_obj_remove_flag(box, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(box);
     lv_obj_update_layout(box);
-    if (n_opt) lv_obj_scroll_to_view(rows[idx], LV_ANIM_OFF);
+    if (n_opt) scroll_to_sel();
 }
 
 void choice_close(void) {
@@ -99,7 +105,7 @@ static void move(int d) {
     mark(idx, 0);
     idx = (idx + d + n_opt) % n_opt;
     mark(idx, 1);
-    lv_obj_scroll_to_view(rows[idx], LV_ANIM_OFF);
+    scroll_to_sel();
 }
 
 int choice_pointer(int ev, int x, int y) {

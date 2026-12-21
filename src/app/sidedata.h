@@ -58,6 +58,11 @@ int sidedata_traffic(void);
  * the name it gives it (PTYN, "" = none) into ptyn */
 int sidedata_pty(char *ptyn, size_t n);
 
+/* the channel delivers nothing any more: what it said about traffic
+ * announcements (its own, those of others) is void until it says it again.
+ * Not by time: some stations send no RDS for half a minute */
+void sidedata_traffic_lost(void);
+
 /* a traffic announcement for the channel at another station (RDS EON): the
  * PI of that one (DAB: its SId), 0 = none */
 unsigned sidedata_other_traffic(void);

@@ -37,7 +37,21 @@ void pmtinfo_init(const char *host, int http_port, const char *user, const char 
     if (http_port > 0) g_port = http_port;
 }
 
-void pmtinfo_set_callback(pmtinfo_cb cb) { g_cb = cb; }
+/* held while the callback runs: once it is set to NULL, none runs any more
+ * (a lookup may outlive the player it tells) */
+static pthread_mutex_t g_cb_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void pmtinfo_set_callback(pmtinfo_cb cb) {
+    pthread_mutex_lock(&g_cb_lock);
+    g_cb = cb;
+    pthread_mutex_unlock(&g_cb_lock);
+}
+
+static void tell(unsigned long channel, const ts_pmt *pmt) {
+    pthread_mutex_lock(&g_cb_lock);
+    if (g_cb) g_cb(channel, pmt);
+    pthread_mutex_unlock(&g_cb_lock);
+}
 
 static entry *find(unsigned long channel) {
     for (int i = 0; i < MAX_CHANNELS; i++)
@@ -122,7 +136,7 @@ static void *lookup_thread(void *arg) {
                                    r->pmt.ttxsub[i].lang, r->pmt.ttxsub[i].type);
         mt_log("[pmtinfo] channel %lu: %d streams, subtitle pages %s, onid %d tsid %d sid %d", channel, r->pmt.n,
                r->pmt.n_ttxsub ? list : "none", r->pmt.onid, r->pmt.tsid, r->pmt.program);
-        if (g_cb && e) g_cb(channel, &r->pmt);
+        if (e) tell(channel, &r->pmt);
     }
     free(r);
     return NULL;
@@ -138,7 +152,7 @@ void pmtinfo_lookup(unsigned long channel) {
         if (known) *known = e->pmt;
         pthread_mutex_unlock(&g_lock);
         if (known) {
-            if (g_cb) g_cb(channel, known);
+            tell(channel, known);
             free(known);
         }
         return;

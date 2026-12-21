@@ -610,13 +610,16 @@ static void proxy_tags_push(void) {
     free(pv);
 }
 
-static void dvr_apply(const cJSON *j) {
+/* 1 = the EPG shows something else with it. A running recording sends its
+ * size every few seconds, that is nothing to draw the EPG again for */
+static int dvr_apply(const cJSON *j) {
     uint32_t id = (uint32_t) jnum(j, "id");
-    if (!id) return;
-    tvdvr *d = map_get(&dvrs, id);
-    if (!d) {
+    if (!id) return 0;
+    tvdvr *d = map_get(&dvrs, id), old = {0};
+    if (d) old = *d;
+    else {
         d = calloc(1, sizeof(*d));
-        if (!d) return;
+        if (!d) return 0;
         d->id = id;
         map_put(&dvrs, id, d);
     }
@@ -628,6 +631,14 @@ static void dvr_apply(const cJSON *j) {
     if (s) snprintf(d->state, sizeof(d->state), "%s", s);
     s = jstr(j, "autorecId");
     if (s) snprintf(d->autorec, sizeof(d->autorec), "%s", s);
+    return old.id != d->id || old.event != d->event || old.chid != d->chid || old.start != d->start ||
+           strcmp(old.variant, d->variant) != 0 || strcmp(old.state, d->state) != 0 ||
+           strcmp(old.autorec, d->autorec) != 0;
+}
+
+/* the connection is gone: what was asked on it stays without a reply */
+static void requests_lost(void) {
+    seq_grid = seq_sched = seq_var = -1;
 }
 
 static void clear_all(void) {
@@ -643,7 +654,7 @@ static void clear_all(void) {
     }
     sorted_dirty = 1;
     horizon = 0;
-    seq_var = -1;
+    requests_lost();
 }
 
 static int cmp_num(const void *a, const void *b) {
@@ -1353,6 +1364,9 @@ void tvsrc_poll(void) {
             tvrec_clear();
             synced = 0;
         } else if (!strcmp(m, "_down")) {
+            synced = 0; /* nothing can be asked until the next sync */
+            requests_lost();
+            tvrec_lost();
             svcsrc_lost();
             if (act.connected) act.connected(0);
         } else if (!strcmp(m, "_noaccess")) {
@@ -1378,9 +1392,8 @@ void tvsrc_poll(void) {
         } else if (!strcmp(m, "eventDelete")) {
             ev_delete((uint32_t) jnum(j, "eventId"));
         } else if (!strcmp(m, "dvrEntryAdd") || !strcmp(m, "dvrEntryUpdate")) {
-            dvr_apply(j);
+            if (dvr_apply(j)) changed_dvr = 1;
             tvrec_htsp(j);
-            changed_dvr = 1;
         } else if (!strcmp(m, "dvrEntryDelete")) {
             free(map_del(&dvrs, (uint32_t) jnum(j, "id")));
             tvrec_htsp(j);

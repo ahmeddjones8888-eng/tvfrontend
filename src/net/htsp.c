@@ -393,7 +393,7 @@ static void *htsp_main(void *arg) {
         size_t total = 0, n = 0;
         struct timespec t0;
         clock_gettime(CLOCK_MONOTONIC, &t0);
-        int synced = 0;
+        int synced = 0, refuse = 0;
         for (;;) {
             size_t len = 0;
             unsigned char *body = read_body(s, &len);
@@ -413,8 +413,8 @@ static void *htsp_main(void *arg) {
                 refused(j) == 1) {
                 mt_log("[htsp] no access as %s", cfg.user[0] ? cfg.user : "anonymous");
                 cJSON_Delete(j);
-                push_marker("_noaccess");
-                continue;
+                refuse = 1;
+                break;
             }
             if (!synced && !strcmp(jstr(j, "method"), "initialSyncCompleted")) {
                 struct timespec t1;
@@ -439,6 +439,12 @@ static void *htsp_main(void *arg) {
         memset(routes, 0, sizeof(routes));
         pthread_cond_broadcast(&space);
         pthread_mutex_unlock(&smu);
+        if (refuse) {
+            /* (no rights: like a login refused - the rights may come) */
+            push_marker("_noaccess");
+            sleep(60);
+            continue;
+        }
         mt_log("[htsp] connection lost - reconnecting in %d s", backoff);
         push_marker("_down");
         sleep((unsigned) backoff);

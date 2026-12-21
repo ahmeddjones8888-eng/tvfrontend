@@ -54,6 +54,10 @@ typedef struct {
 
 void tvrec_init(const tvrec_cfg *c);
 
+/* the connection is gone: requests without a reply have failed (their
+ * callers are told), a position on its way is sent again after the sync */
+void tvrec_lost(void);
+
 /* before every (re)sync */
 void tvrec_clear(void);
 

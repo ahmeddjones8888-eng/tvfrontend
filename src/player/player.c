@@ -1195,12 +1195,17 @@ static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *b
     }
     b->side_bits = b->side.data ? bits : 0;
     if (b->side.start) b->side.start(b->side.user, chid, side, nside);
-    /* a tvh without the HTSP extensions: nothing of what they send in any stream */
-    int ext = 0;
+    /* a tvh without the HTSP extensions: nothing of what they send in any stream - asked
+     * for only where the PMT can tell more: subtitles, teletext, several audio tracks, and
+     * for HbbTV (its components and the DVB ids). Not for a radio or a plain IPTV channel */
+    int ext = 0, more = 0, hbbtv = 0, audio = 0;
     for (int i = 0; i < pm.n; i++) {
         const ts_es *e = &pm.es[i];
         ext |= e->component_tag >= 0 || e->receiver_mix || e->sub_type || e->ttx_page || e->ttx_initial;
+        audio += es_is_audio(e->codec);
+        more |= e->codec == ES_TELETEXT || e->codec == ES_TEXTSUB || e->codec == ES_DVBSUB || audio > 1;
     }
+    for (int i = 0; i < nside; i++) hbbtv |= side[i].ait;
     b->htsp_chid = chid;
     const cJSON *si = cJSON_GetObjectItemCaseSensitive(j, "sourceinfo");
     mt_log("[htsp] subscriptionStart after %.1f ms: %s / %s, %d streams", sms(b, mt_now_ns()), cjs(si, "mux"),
@@ -1219,7 +1224,8 @@ static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *b
     cJSON_Delete(j);
     on_pmt(b, &pm);
     /* (a service of no channel: there is no /stream/channelid to read its PMT from) */
-    if ((!ext || !ids) && chid && b->pmt_request) b->pmt_request(b->pmt_request_user, chid);
+    if (((!ext && (more || hbbtv)) || (!ids && hbbtv)) && chid && b->pmt_request)
+        b->pmt_request(b->pmt_request_user, chid);
 }
 
 static void htsp_status_msg(player *b, unsigned long chid, const char *method, const unsigned char *body,

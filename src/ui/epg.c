@@ -710,7 +710,7 @@ static void popup_render(void) {
     }
     lv_obj_update_layout(pop);
     lv_obj_t *it = lv_obj_get_child(pop_list, popup_idx);
-    if (it) lv_obj_scroll_to_view(it, LV_ANIM_OFF);
+    if (it) lv_obj_scroll_to_view_recursive(it, LV_ANIM_OFF);
 }
 
 static void popup_move(int d) {
@@ -722,7 +722,7 @@ static void popup_move(int d) {
     o = lv_obj_get_child(pop_list, popup_idx);
     if (o) {
         lv_obj_set_style_bg_opa(o, OPA(0.25), 0);
-        lv_obj_scroll_to_view(o, LV_ANIM_OFF);
+        lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
     }
 }
 

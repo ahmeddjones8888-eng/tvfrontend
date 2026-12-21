@@ -235,10 +235,14 @@ void recdlg_on_schedule(cJSON *msg) {
     render();
 }
 
+/* the broadcast the menu is open for: the list under it may come again
+ * without it */
+static cJSON *opt_for;
+
 static void on_option(void *user, int i) {
     (void) user;
-    if (!data || sel >= nb || i < 0 || i >= n_opt) return;
-    if (act.action) act.action(opt_action[i], bcast(sel), channel, region[0] ? region : NULL);
+    if (!opt_for || i < 0 || i >= n_opt) return;
+    if (act.action) act.action(opt_action[i], opt_for, channel, region[0] ? region : NULL);
 }
 
 static void actions(void) {
@@ -261,6 +265,8 @@ static void actions(void) {
         labels[n_opt] = _("Record series");
         opt_action[n_opt++] = "recordSeries";
     }
+    cJSON_Delete(opt_for);
+    opt_for = cJSON_Duplicate(b, 1);
     char t[256];
     ui_oneline(t, sizeof(t), jstr(b, "title"), sizeof(t) - 1);
     choice_open(t, labels, n_opt, -1, 0, on_option, NULL);

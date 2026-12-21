@@ -501,6 +501,13 @@ int sidedata_pty(char *ptyn, size_t n) {
     return p;
 }
 
+void sidedata_traffic_lost(void) {
+    pthread_mutex_lock(&g_lock);
+    g_traffic = 0;
+    g_other_pi = 0;
+    pthread_mutex_unlock(&g_lock);
+}
+
 int sidedata_traffic(void) {
     pthread_mutex_lock(&g_lock);
     int t = g_traffic;
