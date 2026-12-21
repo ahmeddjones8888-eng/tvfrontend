@@ -26,7 +26,26 @@
    "text": "{@Settings}",
    "x": 96,
    "y": 66,
-   "case": "upper"
+   "case": "upper",
+   "w": 356,
+   "fit": [
+    {
+     "font": "46 bold",
+     "lines": 1
+    },
+    {
+     "font": "42 bold",
+     "lines": 1
+    },
+    {
+     "font": "38 bold",
+     "lines": 1
+    },
+    {
+     "font": "34 bold",
+     "lines": 1
+    }
+   ]
   },
   {
    "type": "list",
