@@ -126,7 +126,7 @@ typedef struct {
     uint16_t sid[4]; /* service ids of its services (tvh fork: "sid"; DAB: the SId), 0 = none */
     tvev **ev; /* sorted by start */
     int nev, cev;
-    /* regional variants (tvheadend-ng): their names, the default one - ev is
+    /* regional variants (our tvheadend fork): their names, the default one - ev is
      * its schedule -, and the events of all the others that differ from it */
     char **var;
     int nvar;

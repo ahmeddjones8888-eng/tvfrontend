@@ -138,7 +138,7 @@ typedef struct {
     char icon[512];       /* logo URL of the current channel (info window) */
     char retry_text[160]; /* own hint for the retry, "" = none */
     int stalled;          /* retry because of a frozen picture (data kept coming) */
-    /* a service of tvh plays, not a channel (the service list, tvheadend-ng):
+    /* a service of tvh plays, not a channel (the service list, our tvheadend fork):
      * CH+/- zap in that list, Back opens it */
     int svc_mode;
     char svc_id[40];
@@ -417,7 +417,7 @@ static int aoff_key(int key) {
  * HTML5 app) */
 #define VARIANTS_MAX (CHOICE_MAX - 1)
 
-/* Regional variants of the channel (tvheadend-ng; ORF 2, the German third
+/* Regional variants of the channel (our tvheadend fork; ORF 2, the German third
  * programmes): a list of their own, opened from the yellow selection. First
  * the default of tvh, then each by name; remembered for the channel */
 static void on_variant_pick(void *user, int i) {

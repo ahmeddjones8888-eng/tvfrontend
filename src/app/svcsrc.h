@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * All services of tvh, not only the channels (tvheadend-ng: HTSP getServices,
+ * All services of tvh, not only the channels (our tvheadend fork: HTSP getServices,
  * getBouquets, addChannel; the user needs tvh's "Advanced streaming" right,
  * a channel the admin right). The replies come back through tvsrc's
  * dispatch (svcsrc_reply) and go to the UI as cJSON documents.

@@ -16,7 +16,7 @@ typedef struct {
     uint32_t channel_id; /* HTSP channel, 0 = show nothing */
     int started;         /* subscriptionStart arrived */
     char provider[64], service[96], adapter[96], mux[64], network[64];
-    char variant[64]; /* regional variant of the channel that tvh sends (tvheadend-ng), "" = none */
+    char variant[64]; /* regional variant of the channel that tvh sends (our tvheadend fork), "" = none */
     char variant_asked[64]; /* the one this subscription asked for, "" = the default */
     /* signalStatus: values only valid with has_* */
     char status[16];     /* feStatus: GOOD, BAD, FAINT, NONE (empty = none) */

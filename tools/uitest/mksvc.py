@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """mksvc.py <tvh host> [htsp port] [orbital] - test data for the service list (uitest "svc:<file>"):
-the replies of a tvheadend-ng to getServices/getBouquets over HTSP, in the form svcsrc.c hands them to
+the replies of our tvheadend fork to getServices/getBouquets over HTSP, in the form svcsrc.c hands them to
 svclist.c: {"sources": {...}, "services": {...}, "bouquets": {...}}. Anonymous login (a tvh that
 allows it, e.g. one started with --noacl)."""
 import json, socket, struct, sys

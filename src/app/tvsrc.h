@@ -90,7 +90,7 @@ typedef struct {
 int tvsrc_event_info(int num, int next, tvsrc_event *out);
 int tvsrc_last(void);
 
-/* Regional variants of a channel (tvheadend-ng: ORF 2 for each state as one
+/* Regional variants of a channel (our tvheadend fork: ORF 2 for each state as one
  * channel), chosen like an audio track and remembered per channel. The
  * schedule of the channel (now/next, grid, info) is that of the variant
  * chosen. Names (owned by tvsrc, valid until the next tvsrc_poll), 0 = the

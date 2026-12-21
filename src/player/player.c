@@ -1411,7 +1411,7 @@ static int htsp_reconfigured(const unsigned char *body, size_t len) {
 
 static void htsp_feeder(player *b) {
     /* htsp://host:port/<channelId>[?profile=...][&variant=...] or htsp://host:port/s/<service
-     * uuid> (a service, tvheadend-ng); the subscription goes over the shared HTSP
+     * uuid> (a service, our tvheadend fork); the subscription goes over the shared HTSP
      * connection (htsp.c), host:port are only in the URL */
     char host[64] = "", profile[64] = "", variant[64] = "", svc[40] = "";
     int port = 9982;

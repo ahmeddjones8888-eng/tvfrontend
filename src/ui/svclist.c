@@ -242,7 +242,7 @@ static int cmp_mux(const void *a, const void *b) {
     return c ? c : cmp_name(a, b);
 }
 
-/* programme type of RDS (tvheadend-ng: the one the RDS of the service told
+/* programme type of RDS (our tvheadend fork: the one the RDS of the service told
  * last) in the order of its table, those without one at the end, then name */
 static int cmp_pty(const void *a, const void *b) {
     const row *x = a, *y = b;

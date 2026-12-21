@@ -498,7 +498,7 @@ int htsp_request(const char *method, const cJSON *args) {
 
 /* ---------------- Subscriptions (player) ---------------- */
 
-/* a channel (channel != 0) or a service of tvh (its uuid; tvheadend-ng: any
+/* a channel (channel != 0) or a service of tvh (its uuid; our tvheadend fork: any
  * service, also one without a channel) */
 static htsp_sub *sub_open(uint32_t channel, const char *variant, const char *service, int timeshift_s,
                           const char *profile, int *id) {
@@ -530,7 +530,7 @@ static htsp_sub *sub_open(uint32_t channel, const char *variant, const char *ser
     hmsg_s64(&m, "subscriptionId", x->id);
     if (service) hmsg_str(&m, "serviceId", service);
     else hmsg_s64(&m, "channelId", (int64_t) channel);
-    /* regional variant of the channel (tvheadend-ng); tvh tells in the sourceinfo which one it is */
+    /* regional variant of the channel (our tvheadend fork); tvh tells in the sourceinfo which one it is */
     if (variant && variant[0]) hmsg_str(&m, "variant", variant);
     hmsg_s64(&m, "90khz", 1);
     if (timeshift_s > 0) hmsg_s64(&m, "timeshiftPeriod", timeshift_s);
