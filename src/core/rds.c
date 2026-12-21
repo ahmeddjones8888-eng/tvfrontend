@@ -207,6 +207,33 @@ int rds_uecp_radiotext(const uint8_t *d, size_t len, char *out, size_t n) {
     return found != 0;
 }
 
+int rds_uecp_pty(const uint8_t *d, size_t len, int *pty, char *ptyn, size_t n) {
+    int found = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (d[i] != 0xFE) continue;
+        size_t j = i + 1;
+        while (j < len && d[j] != 0xFF) j++;
+        if (j >= len) break;
+        uint8_t u[UECP_MAX];
+        size_t mfl = 0;
+        const uint8_t *msg = message(d + i + 1, j - i - 1, u, &mfl);
+        i = j;
+        if (!msg) continue;
+        if (mfl >= 4 && msg[0] == 0x07) {
+            *pty = msg[3] & 0x1F;
+            found |= 1;
+        } else if (mfl >= 11 && msg[0] == 0x3A) {
+            char t[64];
+            to_utf8(msg + 3, 8, t, sizeof(t));
+            const char *b = t;
+            while (*b == ' ') b++;
+            snprintf(ptyn, n, "%s", b);
+            found |= 2;
+        }
+    }
+    return found;
+}
+
 int rds_uecp_traffic(const uint8_t *d, size_t len) {
     int flags = -1;
     for (size_t i = 0; i < len; i++) {
@@ -244,6 +271,194 @@ int rds_uecp_other_traffic(const uint8_t *d, size_t len, uint16_t *pi_on) {
         i = j;
     }
     return ta;
+}
+
+/* ---------------- RadioText Plus ---------------- */
+
+#define RTPLUS_AID 0x4BD7
+#define RTPLUS_TITLE 1
+#define RTPLUS_ARTIST 4
+#define RTPLUS_BAND 9
+
+void rds_rtplus_init(rds_rtplus *p) {
+    memset(p, 0, sizeof(*p));
+    p->toggle = p->dl_toggle = -1;
+}
+
+/* a character of the RDS set that says something: a letter or a digit
+ * (0x80..0xFE are letters with accents and the like) */
+static int rt_word_char(uint8_t c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c >= 0x80;
+}
+
+/* the part of the RadioText a tag marks, as UTF-8 ("" = spaces only: the
+ * class is cleared); 0 = it lies outside the RadioText */
+static int rtplus_part(const rds_rtplus *p, unsigned start, unsigned add, char *out, size_t n) {
+    if (start + add >= p->rt_len) return 0;
+    char t[256];
+    to_utf8(p->rt + start, add + 1, t, sizeof(t));
+    const char *b = t;
+    while (*b == ' ') b++;
+    snprintf(out, n, "%s", b);
+    return 1;
+}
+
+/* whether all characters of the RadioText outside the tags of the title and
+ * the artist are spaces or marks */
+static int rtplus_covered(const rds_rtplus *p, const unsigned *type, const unsigned *start, const unsigned *add) {
+    uint8_t in[64] = {0};
+    int tagged = 0;
+    for (int k = 0; k < 2; k++) {
+        if (type[k] != RTPLUS_TITLE && type[k] != RTPLUS_ARTIST && type[k] != RTPLUS_BAND) continue;
+        if (start[k] + add[k] >= p->rt_len) continue;
+        memset(in + start[k], 1, add[k] + 1);
+        tagged = 1;
+    }
+    if (!tagged) return 0;
+    for (size_t i = 0; i < p->rt_len; i++)
+        if (!in[i] && rt_word_char(p->rt[i])) return 0;
+    return 1;
+}
+
+/* The bytes of the dynamic label where its characters start (UTF-8): off[k] of
+ * the character k, off[chars] its end; the number of characters */
+static unsigned dl_chars(const char *s, unsigned *off, unsigned max) {
+    unsigned k = 0, i = 0;
+    while (s[i] && k < max) {
+        off[k++] = i++;
+        while (((uint8_t) s[i] & 0xC0) == 0x80) i++;
+    }
+    off[k] = i;
+    return k;
+}
+
+/* a character of the label that says something: a letter or a digit (any
+ * not of ASCII is taken for a letter) */
+static int dl_word_char(const char *c) {
+    uint8_t b = (uint8_t) *c;
+    return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b >= 0x80;
+}
+
+/* the dynamic label command "DL Plus" (MEC 0x48, length, the command 2 in the
+ * low nibble, then the DL Plus command of TS 102 980: CId 0 "tags" in the high
+ * nibble, the item toggle (0x08), the item running bit (0x04) and the number of
+ * tags - 1; each tag: class, start, length - 1, 7 bits each) on the label
+ * before it; 1 = something changed */
+static int dlplus(rds_rtplus *p, const uint8_t *msg, size_t mfl) {
+    if (mfl < 7 || msg[1] < 5 || (size_t) msg[1] + 2 > mfl || (msg[2] & 0x0F) != 2 || msg[3] >> 4) return 0;
+    unsigned ntags = (msg[3] & 3) + 1;
+    if ((size_t) msg[1] < 2 + 3 * ntags) return 0;
+    int toggle = (msg[3] >> 3) & 1, running = (msg[3] >> 2) & 1;
+    unsigned off[130];
+    unsigned chars = dl_chars(p->dl_utf8, off, 128);
+    char title[256], artist[256];
+    snprintf(title, sizeof(title), "%s", p->title);
+    snprintf(artist, sizeof(artist), "%s", p->artist);
+    if (toggle != p->dl_toggle || !running) title[0] = artist[0] = 0;
+    uint8_t in[128] = {0};
+    int tagged = 0;
+    for (unsigned k = 0; running && k < ntags; k++) {
+        const uint8_t *t = msg + 4 + 3 * k;
+        unsigned type = t[0] & 0x7F, start = t[1] & 0x7F, add = t[2] & 0x7F;
+        if (type != RTPLUS_TITLE && type != RTPLUS_ARTIST && type != RTPLUS_BAND) continue;
+        if (start + add >= chars) continue;
+        /* the characters tagged, without the spaces at their ends ("" = only spaces) */
+        unsigned a = off[start], b = off[start + add + 1];
+        while (a < b && p->dl_utf8[a] == ' ') a++;
+        while (b > a && p->dl_utf8[b - 1] == ' ') b--;
+        char part[256];
+        snprintf(part, sizeof(part), "%.*s", (int) (b - a), p->dl_utf8 + a);
+        snprintf(type == RTPLUS_TITLE ? title : artist, 256, "%s", part);
+        memset(in + start, 1, add + 1);
+        tagged = 1;
+    }
+    int covered = 0;
+    if (running && tagged) {
+        covered = 1;
+        for (unsigned k = 0; k < chars && covered; k++)
+            if (!in[k] && dl_word_char(p->dl_utf8 + off[k])) covered = 0;
+    }
+    int changed = strcmp(title, p->title) || strcmp(artist, p->artist) || running != p->running || covered != p->covered;
+    snprintf(p->title, sizeof(p->title), "%s", title);
+    snprintf(p->artist, sizeof(p->artist), "%s", artist);
+    p->dl_toggle = toggle;
+    p->running = running;
+    p->covered = covered;
+    snprintf(p->covers, sizeof(p->covers), "%s", p->dl_utf8);
+    return changed;
+}
+
+int rds_uecp_rtplus(rds_rtplus *p, const uint8_t *d, size_t len) {
+    int changed = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (d[i] != 0xFE) continue;
+        size_t j = i + 1;
+        while (j < len && d[j] != 0xFF) j++;
+        if (j >= len) break;
+        uint8_t u[UECP_MAX];
+        size_t mfl = 0;
+        const uint8_t *msg = message(d + i + 1, j - i - 1, u, &mfl);
+        i = j;
+        if (!msg) continue;
+        /* RadioText: MEC 0x0A, data set, programme service, length,
+         * configuration, the text (up to 64 characters) */
+        if (mfl >= 5 && msg[0] == 0x0A && msg[3] >= 1 && (size_t) msg[3] + 4 <= mfl) {
+            size_t n = (size_t) msg[3] - 1;
+            if (n > sizeof(p->rt)) n = sizeof(p->rt);
+            memcpy(p->rt, msg + 5, n);
+            p->rt_len = n;
+            to_utf8(p->rt, n, p->rt_utf8, sizeof(p->rt_utf8));
+            continue;
+        }
+        /* the dynamic label of DAB: MEC 0xAA, length, the character set in the
+         * high nibble, the text */
+        if (mfl >= 4 && msg[0] == 0xAA && msg[1] >= 2 && (size_t) msg[1] + 2 <= mfl) {
+            if (!dab_to_utf8(msg[2] >> 4, msg + 3, (size_t) msg[1] - 1, p->dl_utf8, sizeof(p->dl_utf8)))
+                p->dl_utf8[0] = 0;
+            continue;
+        }
+        if (mfl >= 3 && msg[0] == 0x48) {
+            changed |= dlplus(p, msg, mfl);
+            continue;
+        }
+        /* ODA data: MEC 0x46, length (8), AID, the group type it goes in, the 5
+         * low bits of block 2 and blocks 3 and 4 of the RT+ group: a spare bit,
+         * the item toggle bit, the item running bit, then tag 1 (class 6 bits,
+         * start 6, length 6) and tag 2 (class 6, start 6, length 5) */
+        if (mfl < 10 || msg[0] != 0x46 || msg[1] != 8 || (msg[2] << 8 | msg[3]) != RTPLUS_AID) continue;
+        const uint8_t *b = msg + 5;
+        int toggle = (b[0] >> 4) & 1, running = (b[0] >> 3) & 1;
+        unsigned type[2], start[2], add[2];
+        type[0] = (unsigned) (b[0] & 7) << 3 | b[1] >> 5;
+        start[0] = (unsigned) (b[1] & 0x1F) << 1 | b[2] >> 7;
+        add[0] = (b[2] >> 1) & 0x3F;
+        type[1] = (unsigned) (b[2] & 1) << 5 | b[3] >> 3;
+        start[1] = (unsigned) (b[3] & 7) << 3 | b[4] >> 5;
+        add[1] = b[4] & 0x1F;
+        char title[256], artist[256];
+        snprintf(title, sizeof(title), "%s", p->title);
+        snprintf(artist, sizeof(artist), "%s", p->artist);
+        /* a new item: what was gathered goes; none on: nothing to show */
+        if (toggle != p->toggle || !running) title[0] = artist[0] = 0;
+        for (int k = 0; running && k < 2; k++) {
+            char part[256];
+            if (type[k] == RTPLUS_TITLE && rtplus_part(p, start[k], add[k], part, sizeof(part)))
+                snprintf(title, sizeof(title), "%s", part);
+            else if ((type[k] == RTPLUS_ARTIST || type[k] == RTPLUS_BAND) &&
+                     rtplus_part(p, start[k], add[k], part, sizeof(part)))
+                snprintf(artist, sizeof(artist), "%s", part);
+        }
+        int covered = running && rtplus_covered(p, type, start, add);
+        if (strcmp(title, p->title) || strcmp(artist, p->artist) || running != p->running || covered != p->covered)
+            changed = 1;
+        snprintf(p->title, sizeof(p->title), "%s", title);
+        snprintf(p->artist, sizeof(p->artist), "%s", artist);
+        p->toggle = toggle;
+        p->running = running;
+        p->covered = covered;
+        snprintf(p->covers, sizeof(p->covers), "%s", p->rt_utf8);
+    }
+    return changed;
 }
 
 /* ---------------- the slideshow ---------------- */

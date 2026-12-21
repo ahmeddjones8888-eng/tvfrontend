@@ -118,6 +118,16 @@ const char *i18n_iso639(const char *code) {
     return cJSON_IsString(e) ? e->valuestring : NULL;
 }
 
+const char *i18n_audio_lang(const char *code) {
+    static const struct {
+        const char *code, *name;
+    } m[] = {{"mul", N_("Original audio")}, {"qaa", N_("Original audio")}, {"qks", N_("Clear speech")},
+             {"mis", N_("Audio description")}};
+    for (size_t i = 0; code && i < sizeof(m) / sizeof(m[0]); i++)
+        if (!strcmp(m[i].code, code)) return _(m[i].name);
+    return i18n_iso639(code);
+}
+
 char i18n_decimal(void) { return strcmp(g_lang, "en") ? ',' : '.'; }
 
 const char *tr(const char *msgid) {

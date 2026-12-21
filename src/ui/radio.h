@@ -21,6 +21,17 @@ void radio_init(void);
 void radio_set(int number, const char *name, const char *icon_url, const char *text, int traffic,
                const epg_entry *now, const epg_entry *next);
 
+/* the item that is on, by RT+ ("artist – title"; NULL/"" = none): a line of
+ * its own above the RadioText, which is shown dimmer then */
+void radio_set_playing(const char *text);
+
+/* the programme type of the station by its RDS (PTY 1-31, else none) and the
+ * name it gives it (PTYN): a line under the name, "Pop music: Charts" -
+ * red for an alarm (31), yellow for an alarm test (30) */
+void radio_set_pty(int pty, const char *ptyn);
+/* the name of a programme type of RDS (IEC 62106-2, the European table),
+ * translated; "" for 0 and what is out of the table */
+const char *radio_pty_name(int pty);
 /* The slide of the station's slideshow that is on (DAB: an image now and
  * then - the cover of the title, the programme, news): the image file, JPEG
  * or PNG, under a serial number that changes with the slide; 0 = none. It

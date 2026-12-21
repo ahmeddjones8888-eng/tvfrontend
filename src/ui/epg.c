@@ -377,11 +377,12 @@ void epg_init(const epg_actions *a) {
     hint(foot, "+2h", UI_GREEN);
     view_hint = hint(foot, "", UI_YELLOW);
     hint(foot, _("Groups"), UI_HINT_BLUE);
+    hint(foot, _("Blue long: all services"), UI_HINT_BLUE);
     hint_sym(foot, LV_SYMBOL_UP LV_SYMBOL_DOWN, _("Select"));
     hint_sym(foot, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, _("Page"));
     hint(foot, _("CH+/- group"), UI_TEXT);
     hint(foot, _("OK switch"), UI_TEXT);
-    hint(foot, _("INFO/REC record"), UI_TEXT);
+    hint(foot, _("OK long: record"), UI_TEXT);
 
     /* group selection */
     pop = ui_box(root, 0x141414, OPA(0.97), 8);
@@ -839,9 +840,7 @@ int epg_key(int key) {
         break;
     case KEY_OK: select_channel(); break;
     case KEY_INFO:
-    case KEY_RECORD:
-        if (g_msg && sel < g_nch && act.record) act.record(ch_id(sel), 0);
-        break;
+    case KEY_RECORD: epg_record_selected(); break;
     case KEY_BACK: epg_close(); break;
     case KEY_RED: shift_time(-SHIFT); break;
     case KEY_GREEN: shift_time(SHIFT); break;
@@ -852,6 +851,12 @@ int epg_key(int key) {
     case KEY_BLUE: popup_show(); break;
     default: break;
     }
+    return 1;
+}
+
+int epg_record_selected(void) {
+    if (!vis || popup || !g_msg || sel >= g_nch || !act.record) return 0;
+    act.record(ch_id(sel), 0);
     return 1;
 }
 

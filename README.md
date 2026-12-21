@@ -23,6 +23,12 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Radio**: channels without a picture play their sound and show logo, name, RadioText (RDS;
   DAB radio through tvheadend: the dynamic label) and programme on a dark screen that moves now
   and then (OLED).
+  RadioText Plus (RT+) and DL Plus: a station that tags artist and title in its RadioText (RT+) or
+  in its DAB dynamic label (DL Plus - the radios of the SRG SSR send it so on satellite) gets them
+  shown in bold above it ("artist – title"); a text that holds nothing besides them is then left
+  out.
+  The programme type of RDS (PTY, and the name a station gives it, PTYN) is a quiet line under
+  the name ("Pop music", "News"); an alarm (PTY 31) shows red there and as a notice.
   With DAB from a tvheadend that uses libdvbdab 2.7 or later, the dynamic label is shown whole (a
   RadioText has 64 characters), and with a later one the slides of the station's slideshow take
   the place of the logo: the cover of the title that plays, the programme that is on, news -
@@ -202,6 +208,9 @@ channel groups. A phone with Kore can do the same and more (see below).
 
 With *Key layout → HbbTV first* in the settings, a channel's HbbTV app starts by itself, like on an
 HbbTV TV; the colour keys then belong to the app and TVF's functions move to long presses.
+Radio stations carry HbbTV apps too (the ARD's their visual radio). With *Radio stations with an
+HbbTV app → Radio screen (RDS)* such an app does not start by itself: TVF's radio screen shows,
+and red opens the app.
 
 ### Kore on your phone
 
@@ -215,7 +224,7 @@ Wi-Fi/LAN*).
 ### Settings
 
 All settings are on the settings page (**hold red**): language, key layout, screen protection, server address and
-login, the profile for radio, traffic announcements of other stations, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
+login, the profile for radio, traffic announcements of other stations, radio stations with an HbbTV app, HbbTV network access and the Kore options. Changed values show in yellow; they are applied
 with *Save and restart*.
 
 ## Troubleshooting

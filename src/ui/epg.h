@@ -32,6 +32,10 @@ void epg_refresh(void);
 /* app_key (keys.h); 1 = consumed (open: all keys) */
 int epg_key(int key);
 
+/* OK held: recording dialog for the selected row; 0 = not possible here
+ * (group selection open, no row), then OK counts as pressed */
+int epg_record_selected(void);
+
 /* pointer (ptr_event): pointing selects the row, a click on the channel column
  * switches, on a programme opens the recording dialog (like the
  * HTML5 app); open: consumes everything */

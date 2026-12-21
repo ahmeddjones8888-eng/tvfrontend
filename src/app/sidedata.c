@@ -54,7 +54,10 @@ static int g_ait_index = -1;
 /* RDS (tvh: type RDS): the stream and its RadioText (DAB: the dynamic label) */
 static int g_rds_index = -1;
 static char g_radiotext[256];
+static rds_rtplus g_rtplus; /* RT+: the title and the artist of the item that is on */
 static int g_traffic; /* TP (bit 1) and TA (bit 0) of the RDS of the channel */
+static int g_pty = -1;  /* the programme type of the RDS of the channel, -1 none */
+static char g_ptyn[64]; /* the name of its programme type */
 static uint16_t g_other_pi; /* EON: the station with a traffic announcement for it, 0 = none */
 static long long g_other_at; /* when its group 14B (TA(ON) on) came last, ms */
 #define OTHER_TRAFFIC_MS 10000 /* without the group for so long the announcement is over (sent every 3 s) */
@@ -307,7 +310,10 @@ static void on_start(void *user, unsigned long channel, const player_side_stream
     g_ait_index = ait_index;
     if (channel != g_channel || rds_index < 0) {
         g_radiotext[0] = 0;
+        rds_rtplus_init(&g_rtplus);
         g_traffic = 0;
+        g_pty = -1;
+        g_ptyn[0] = 0;
         g_other_pi = 0;
         slide_clear();
     }
@@ -377,6 +383,17 @@ static void on_data(void *user, int index, const uint8_t *d, size_t len, long lo
     } else if (index == g_rds_index) {
         char t[sizeof(g_radiotext)];
         if (rds_uecp_radiotext(d, len, t, sizeof(t))) snprintf(g_radiotext, sizeof(g_radiotext), "%s", t);
+        if (rds_uecp_rtplus(&g_rtplus, d, len))
+            mt_log("[side] RDS: RT+ %s, artist \"%s\", title \"%s\"", g_rtplus.running ? "running" : "not running",
+                   g_rtplus.artist, g_rtplus.title);
+        int pty = g_pty;
+        char ptyn[sizeof(g_ptyn)];
+        snprintf(ptyn, sizeof(ptyn), "%s", g_ptyn);
+        if (rds_uecp_pty(d, len, &pty, ptyn, sizeof(ptyn)) && (pty != g_pty || strcmp(ptyn, g_ptyn))) {
+            mt_log("[side] RDS: PTY %d, PTYN \"%s\"", pty, ptyn);
+            g_pty = pty;
+            snprintf(g_ptyn, sizeof(g_ptyn), "%s", ptyn);
+        }
         int traffic = rds_uecp_traffic(d, len);
         if (traffic >= 0 && traffic != g_traffic) {
             mt_log("[side] RDS: TP %d, TA %d", traffic >> 1, traffic & 1);
@@ -439,11 +456,27 @@ void sidedata_reset(void) {
     g_ait_index = -1;
     g_rds_index = -1;
     g_radiotext[0] = 0;
+    rds_rtplus_init(&g_rtplus);
     g_traffic = 0;
+    g_pty = -1;
+    g_ptyn[0] = 0;
     g_other_pi = 0;
     slide_clear();
     se_clear();
     pthread_mutex_unlock(&g_lock);
+}
+
+int sidedata_playing(char *out, size_t n, int *covered) {
+    pthread_mutex_lock(&g_lock);
+    const char *a = g_rtplus.artist, *t = g_rtplus.title;
+    if (!g_rtplus.running || (!a[0] && !t[0])) out[0] = 0;
+    else if (a[0] && t[0]) snprintf(out, n, "%s \u2013 %s", a, t);
+    else snprintf(out, n, "%s", a[0] ? a : t);
+    /* (the RadioText shown is the one the tags are of - not the whole label
+     * of DAB that is shown in its place) */
+    *covered = out[0] && g_rtplus.covered && !strcmp(g_radiotext, g_rtplus.covers);
+    pthread_mutex_unlock(&g_lock);
+    return out[0] != 0;
 }
 
 int sidedata_radiotext(char *out, size_t n) {
@@ -458,6 +491,14 @@ unsigned sidedata_other_traffic(void) {
     unsigned pi = g_other_pi && now_ms() - g_other_at < OTHER_TRAFFIC_MS ? g_other_pi : 0;
     pthread_mutex_unlock(&g_lock);
     return pi;
+}
+
+int sidedata_pty(char *ptyn, size_t n) {
+    pthread_mutex_lock(&g_lock);
+    int p = g_pty;
+    snprintf(ptyn, n, "%s", g_ptyn);
+    pthread_mutex_unlock(&g_lock);
+    return p;
 }
 
 int sidedata_traffic(void) {

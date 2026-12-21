@@ -6,15 +6,19 @@
  * "open", "osd", "settings", "shot" (write PNG), D0..D9 digits; "radio" shows
  * the radio screen (logo from $RADIO_LOGO, an http URL), "slide:<file>" a slide of the slideshow in it, "radio0" without a
  * logo and a programme, "radio1" also without them but with RadioText, "saver1"/"saver2" the screen protection,
- * "radiolong1".."radiolong3" texts too long for a line,
+ * "radiopty1".."radiopty3" the programme type (PTY, with PTYN, an alarm),
+ * "radiolong1".."radiolong3" texts too long for a line, "radioplus1"/"radioplus2" the song of RT+ (the
+ * RadioText not shown / shown under it),
  * "skip:<ms>" moves the clock ahead (the radio card moves
- * every minute). */
+ * every minute), "svc:<file>" opens the service list with the data of mksvc.py
+ * (keys then go to it). */
 #include "choice.h"
 #include "epg.h"
 #include "info.h"
 #include "recdlg.h"
 #include "recbrowser.h"
 #include "settings.h"
+#include "svclist.h"
 #include "keys.h"
 #include "log.h"
 #include "osd.h"
@@ -115,6 +119,25 @@ static int keyval(const char *s) {
     return KEY_NONE;
 }
 
+/* the service list: the replies come at once from the file of mksvc.py */
+static cJSON *svc_doc;
+static void svc_sources(void) { svclist_on_sources(cJSON_Duplicate(cJSON_GetObjectItem(svc_doc, "sources"), 1)); }
+static void svc_services(const char *orbital, const char *network) {
+    printf("request services %s %s\n", orbital ? orbital : "-", network ? network : "-");
+    /* (the file has one position: it answers for whichever is asked) */
+    cJSON *d = cJSON_Duplicate(cJSON_GetObjectItem(svc_doc, "services"), 1);
+    cJSON_DeleteItemFromObject(d, "orbital");
+    if (orbital) cJSON_AddStringToObject(d, "orbital", orbital);
+    if (network) cJSON_AddStringToObject(d, "network", network);
+    svclist_on_services(d);
+}
+static void svc_bouquets(const char *orbital) {
+    printf("request bouquets %s\n", orbital ? orbital : "-");
+    svclist_on_bouquets(cJSON_Duplicate(cJSON_GetObjectItem(svc_doc, "bouquets"), 1));
+}
+static void svc_play(const char *id, const char *name) { printf("play service %s \"%s\"\n", id, name); }
+static void svc_add(const char *id, const char *name) { printf("make channel of %s \"%s\"\n", id, name); }
+
 int main(int argc, char **argv) {
     if (argc < 4) return 2;
     prefix = argv[3];
@@ -135,6 +158,8 @@ int main(int argc, char **argv) {
     recdlg_init(&ra);
     recbrowser_actions rba = {NULL, NULL, NULL, NULL};
     recbrowser_init(&rba);
+    svclist_actions sla = {svc_sources, svc_services, svc_bouquets, svc_play, svc_add};
+    svclist_init(&sla);
     choice_init();
     info_init();
     settings_actions sta = {restart, current, find};
@@ -289,6 +314,29 @@ int main(int argc, char **argv) {
             nx.stop = nw.stop + 600;
             radio_set(9935, "KLASSIK RADIO", "", rt[k], 0, &nw, &nx);
             radio_show(1);
+        } else if (!strncmp(s, "radioplus", 9)) { /* RT+: 1 = the RadioText says nothing else (not shown),
+                                                       2 = it says more (dimmer under the song) */
+            epg_entry nw, nx;
+            memset(&nw, 0, sizeof(nw));
+            memset(&nx, 0, sizeof(nx));
+            snprintf(nw.title, sizeof(nw.title), "Die Consi Show");
+            nw.start = time(NULL) - 1500;
+            nw.stop = time(NULL) + 2100;
+            snprintf(nx.title, sizeof(nx.title), "Nachrichten");
+            nx.start = nw.stop;
+            nx.stop = nw.stop + 600;
+            int two = s[9] == '2';
+            radio_set_playing(two ? "Britney Spears \u2013 Toxic" : "Train \u2013 Shake up Christmas");
+            radio_set(two ? 10478 : 10443, two ? "MDR JUMP" : "SWR3", "",
+                      two ? "Toxic von Britney Spears JETZT AUF MDR JUMP" : "", 2, &nw, &nx);
+            radio_show(1);
+        } else if (!strncmp(s, "radiopty", 8)) { /* the programme type: 1 PTY, 2 with PTYN, 3 an alarm */
+            int k = s[8] - '0';
+            radio_set_playing(k == 3 ? "" : "Train \u2013 Shake up Christmas");
+            radio_set_pty(k == 3 ? 31 : 10, k == 2 ? "Charts" : "");
+            radio_set(10443, "SWR3", "", k == 3 ? "Achtung: Unwetterwarnung f\u00fcr Baden-W\u00fcrttemberg" : "", 2, NULL,
+                      NULL);
+            radio_show(1);
         } else if (!strcmp(s, "radio1")) { /* without a logo and a programme, with RadioText */
             radio_set(9901, "NRK P1 (DAB GSE)", "", "Bastille - Pompeii", 0, NULL, NULL);
             radio_show(1);
@@ -338,6 +386,23 @@ int main(int argc, char **argv) {
             else if (recbrowser_visible()) recbrowser_pointer(ev, x, y);
             else epg_pointer(ev, x, y);
             printf("pointer %s\n", s);
+        } else if (!strncmp(s, "svc:", 4)) {
+            FILE *sf = fopen(s + 4, "rb");
+            if (sf) {
+                fseek(sf, 0, SEEK_END);
+                long sn = ftell(sf);
+                fseek(sf, 0, SEEK_SET);
+                char *sb = malloc((size_t) sn + 1);
+                fread(sb, 1, (size_t) sn, sf);
+                sb[sn] = 0;
+                fclose(sf);
+                svc_doc = cJSON_Parse(sb);
+                free(sb);
+            }
+            uint32_t t0 = tick();
+            svclist_open(NULL);
+            lv_refr_now(NULL);
+            printf("svclist_open %u ms\n", tick() - t0);
         } else if (!strcmp(s, "shot")) {
             pump(1500);
             shot();
@@ -345,7 +410,7 @@ int main(int argc, char **argv) {
             uint32_t t0 = tick();
             int k = keyval(s);
             if (!(settings_visible() && settings_key(k)) && !(choice_visible() && choice_key(k)) && !(recdlg_visible() && recdlg_key(k)) &&
-                !(recbrowser_visible() && recbrowser_key(k)))
+                !(recbrowser_visible() && recbrowser_key(k)) && !(svclist_visible() && svclist_key(k)))
                 epg_key(k);
             lv_refr_now(NULL);
             printf("key %s: %u ms\n", s, tick() - t0);

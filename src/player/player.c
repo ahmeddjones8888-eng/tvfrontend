@@ -1103,7 +1103,8 @@ static void htsp_start_msg(player *b, unsigned long chid, const unsigned char *b
     if (b->htsp_status) b->htsp_status(chid, "subscriptionStart", j);
     cJSON_Delete(j);
     on_pmt(b, &pm);
-    if ((!ext || !ids) && b->pmt_request) b->pmt_request(b->pmt_request_user, chid);
+    /* (a service of no channel: there is no /stream/channelid to read its PMT from) */
+    if ((!ext || !ids) && chid && b->pmt_request) b->pmt_request(b->pmt_request_user, chid);
 }
 
 static void htsp_status_msg(player *b, unsigned long chid, const char *method, const unsigned char *body,
@@ -1177,9 +1178,10 @@ static void decode_restart(player *b) {
 
 #define HTSP_STALL_S 10 /* running HTSP subscription without a message for this long: ended (reconnect) */
 static void htsp_feeder(player *b) {
-    /* htsp://host:port/<channelId>[?profile=...]; the subscription goes over the
-     * shared HTSP connection (htsp.c), host:port are only in the URL */
-    char host[64] = "", profile[64] = "";
+    /* htsp://host:port/<channelId>[?profile=...] or htsp://host:port/s/<service
+     * uuid> (a service, tvheadend-ng); the subscription goes over the shared HTSP
+     * connection (htsp.c), host:port are only in the URL */
+    char host[64] = "", profile[64] = "", svc[40] = "";
     int port = 9982;
     unsigned long chid = 0;
     const char *h = b->url + 7, *sl = strchr(h, '/');
@@ -1191,18 +1193,21 @@ static void htsp_feeder(player *b) {
             host[hl] = 0;
         }
         if (colon) port = atoi(colon + 1);
-        chid = strtoul(sl + 1, NULL, 10);
+        if (!strncmp(sl + 1, "s/", 2)) snprintf(svc, sizeof(svc), "%.*s", (int) strcspn(sl + 3, "?&"), sl + 3);
+        else chid = strtoul(sl + 1, NULL, 10);
         const char *q = strstr(sl, "profile=");
         if (q) snprintf(profile, sizeof(profile), "%.*s", (int) strcspn(q + 8, "&"), q + 8);
     }
-    if (!host[0] || !chid) {
+    if (!host[0] || (!chid && !svc[0])) {
         mt_log("[htsp] unusable URL: %s", b->url);
         b->state = ST_DONE;
         return;
     }
     (void) port;
     int sid = 0;
-    htsp_sub *hs = b->stop ? NULL : htsp_sub_open((uint32_t) chid, b->htsp_ts_want, profile, &sid);
+    htsp_sub *hs = b->stop  ? NULL
+                   : svc[0] ? htsp_sub_open_service(svc, profile, &sid)
+                            : htsp_sub_open((uint32_t) chid, b->htsp_ts_want, profile, &sid);
     if (!hs) {
         if (!b->stop) mt_log("[htsp] no connection to tvh %s", host);
         b->state = ST_DONE;
@@ -1213,7 +1218,8 @@ static void htsp_feeder(player *b) {
     int stopping = b->stop; /* stop_feeder came first: it could not wake the subscription yet */
     pthread_mutex_unlock(&b->lock);
     if (stopping) htsp_sub_cancel(sid);
-    mt_log("[htsp] subscribe channel %lu (subscription %d)%s%s%s after %.1f ms", chid, sid,
+    if (svc[0]) mt_log("[htsp] subscribe service %s (subscription %d)", svc, sid);
+    else mt_log("[htsp] subscribe channel %lu (subscription %d)%s%s%s after %.1f ms", chid, sid,
            profile[0] ? " profile " : "", profile, b->htsp_ts_want > 0 ? ", timeshift" : "", sms(b, mt_now_ns()));
 
     ts_init(&b->ts, on_pmt, on_pes, b); /* only for ts_select/counters */

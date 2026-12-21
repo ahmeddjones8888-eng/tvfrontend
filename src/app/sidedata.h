@@ -43,9 +43,19 @@ int sidedata_ait_version(void);
  * 1 = there is one */
 int sidedata_radiotext(char *out, size_t n);
 
+/* the item that is on (a song), by the RT+ of the channel's RDS: "artist –
+ * title", or the title or the artist alone, into out (UTF-8); *covered = 1
+ * when the RadioText that sidedata_radiotext gives says nothing else (it
+ * need not be shown then). 1 = there is one */
+int sidedata_playing(char *out, size_t n, int *covered);
+
 /* traffic announcements in the RDS of the channel: TP (bit 1, the station
  * has them) and TA (bit 0, one is on now); 0 = none said */
 int sidedata_traffic(void);
+
+/* the programme type of the channel by its RDS (PTY 1-31, -1 = none told) and
+ * the name it gives it (PTYN, "" = none) into ptyn */
+int sidedata_pty(char *ptyn, size_t n);
 
 /* a traffic announcement for the channel at another station (RDS EON): the
  * PI of that one (DAB: its SId), 0 = none */

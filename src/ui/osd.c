@@ -227,9 +227,11 @@ void osd_set_rx(const osd_rx *rx) {
 void osd_set_channel(int number, const char *nm, const char *icon_url) {
     rec_mode = 0;
     osd_set_rx(NULL);
-    lv_label_set_text_fmt(num, "%d", number);
+    /* (a service without a channel, a channel without a number: none) */
+    if (number > 0) lv_label_set_text_fmt(num, "%d", number);
+    else lv_label_set_text(num, "");
     lv_label_set_text(name, nm ? nm : "");
-    lv_obj_align_to(name, num, LV_ALIGN_OUT_RIGHT_MID, 22, 0);
+    lv_obj_align_to(name, num, LV_ALIGN_OUT_RIGHT_MID, number > 0 ? 22 : 0, 0);
     snprintf(logo_url, sizeof(logo_url), "%s", icon_url ? icon_url : "");
     lv_obj_add_flag(logo, LV_OBJ_FLAG_HIDDEN);
     ui_image_fetch(logo_url, on_logo, NULL);

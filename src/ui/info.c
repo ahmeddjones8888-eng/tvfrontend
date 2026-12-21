@@ -214,9 +214,11 @@ static void show_event(int next) {
 void info_open(const info_data *d) {
     D = *d;
     open_ = 1;
-    lv_label_set_text_fmt(num, "%d", D.number);
+    /* (a service without a channel, a channel without a number: none) */
+    if (D.number > 0) lv_label_set_text_fmt(num, "%d", D.number);
+    else lv_label_set_text(num, "");
     lv_label_set_text(name, D.channel);
-    lv_obj_align_to(name, num, LV_ALIGN_OUT_RIGHT_MID, 22, 0);
+    lv_obj_align_to(name, num, LV_ALIGN_OUT_RIGHT_MID, D.number > 0 ? 22 : 0, 0);
     snprintf(logo_url, sizeof(logo_url), "%s", D.logo);
     lv_obj_add_flag(logo, LV_OBJ_FLAG_HIDDEN);
     ui_image_fetch(logo_url, on_logo, NULL);

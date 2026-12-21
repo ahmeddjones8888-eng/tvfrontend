@@ -20,13 +20,19 @@
 
 static lv_obj_t *bg, *card, *logo, *num, *name, *clock_l;
 static lv_obj_t *name_row, *rt_l, *now_row, *now_time, *now_title, *bar, *next_l, *tp_l, *ta_l;
+static lv_obj_t *play_l; /* RT+: the song that is on */
+static lv_obj_t *pty_l;  /* the programme type (RDS PTY, PTYN) */
+static int have_pty;
+static char pty_text[160];
+static char play_text[520];
+static int have_play;
 static char logo_url[512];
 static char sig[2048];
 static epg_entry cur_now;
 static uint32_t moved_at, ticked_at, seed;
 static int have_logo, have_rt, have_now, have_next, centered; /* centered: at its place after tuning, not moved yet */
 static int have_ta; /* a traffic announcement is on */
-static int cur_number;
+static char cur_station[160]; /* number and name: another station moves the card back */
 /* the slide of the station's slideshow that is on: in the place of the logo */
 static lv_image_dsc_t slide_dsc;
 static uint8_t *slide_px;
@@ -73,7 +79,7 @@ static const fit_step RT_FIT[] = {{34, 1}, {34, 2}, {28, 2}, {28, 3}};
 static const fit_step NOW_FIT[] = {{30, 1}, {30, 2}, {26, 2}};
 #define RT_W (RADIO_W - 120)
 #define NOW_W (RADIO_W - 320)
-static int32_t rt_h, now_h;
+static int32_t rt_h, now_h, play_h;
 
 static lv_obj_t *row(lv_obj_t *parent, int y) {
     lv_obj_t *r = ui_box(parent, 0, LV_OPA_TRANSP, 0);
@@ -119,6 +125,15 @@ void radio_init(void) {
     ta_l = ui_label(card, 32, 1, UI_YELLOW);
     lv_obj_set_style_text_align(ta_l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_add_flag(ta_l, LV_OBJ_FLAG_HIDDEN);
+    /* the programme type: quiet, under the name */
+    pty_l = ui_label(card, 28, 0, UI_DIM);
+    lv_obj_set_style_text_align(pty_l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_add_flag(pty_l, LV_OBJ_FLAG_HIDDEN);
+
+    /* RT+: the song that is on, by the tags of the RadioText */
+    play_l = ui_label(card, 34, 1, UI_TEXT);
+    lv_obj_set_style_text_align(play_l, LV_TEXT_ALIGN_CENTER, 0);
+    play_h = fit_text(play_l, "", RT_W, 1, 1, RT_FIT, 4);
 
     /* the RadioText (DAB: the dynamic label): what is on now, a song or the like */
     rt_l = ui_label(card, 34, 1, UI_TEXT);
@@ -161,6 +176,14 @@ static void layout(void) {
     lv_obj_align(name_row, LV_ALIGN_TOP_MID, 0, y);
     int32_t bottom = y + 56;
     y += 72;
+    if (have_pty) {
+        lv_obj_align(pty_l, LV_ALIGN_TOP_MID, 0, y - 8);
+        lv_obj_remove_flag(pty_l, LV_OBJ_FLAG_HIDDEN);
+        bottom = y + 28;
+        y += 42;
+    } else {
+        lv_obj_add_flag(pty_l, LV_OBJ_FLAG_HIDDEN);
+    }
     if (have_ta) {
         lv_obj_align(ta_l, LV_ALIGN_TOP_MID, 0, y);
         lv_obj_remove_flag(ta_l, LV_OBJ_FLAG_HIDDEN);
@@ -168,6 +191,14 @@ static void layout(void) {
         y += 54;
     } else {
         lv_obj_add_flag(ta_l, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (have_play) {
+        lv_obj_align(play_l, LV_ALIGN_TOP_MID, 0, y);
+        lv_obj_remove_flag(play_l, LV_OBJ_FLAG_HIDDEN);
+        bottom = y + play_h;
+        y += play_h + 12;
+    } else {
+        lv_obj_add_flag(play_l, LV_OBJ_FLAG_HIDDEN);
     }
     if (have_rt) {
         lv_obj_align(rt_l, LV_ALIGN_TOP_MID, 0, y);
@@ -296,7 +327,13 @@ void radio_set(int number, const char *nm, const char *icon_url, const char *tex
     if (!strcmp(s, sig)) return;
     snprintf(sig, sizeof(sig), "%s", s);
 
-    lv_label_set_text_fmt(num, "%d", number);
+    /* (a service without a channel: no number, as in the banner) */
+    if (number > 0) {
+        lv_label_set_text_fmt(num, "%d", number);
+        lv_obj_remove_flag(num, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(num, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_label_set_text(name, nm ? nm : "");
     if (traffic & 3) lv_obj_remove_flag(tp_l, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(tp_l, LV_OBJ_FLAG_HIDDEN);
@@ -305,9 +342,12 @@ void radio_set(int number, const char *nm, const char *icon_url, const char *tex
     lv_obj_set_style_max_width(name, RADIO_W - 360 - (traffic & 3 ? 70 : 0), 0);
     have_ta = traffic & 1;
     lv_label_set_text(ta_l, have_ta ? _("Traffic announcement") : "");
-    if (number != cur_number) {
-        /* another station: the card back to the top (the banner shows now), and it stays a while */
-        cur_number = number;
+    char st[sizeof(cur_station)];
+    snprintf(st, sizeof(st), "%d|%s", number, nm ? nm : "");
+    if (strcmp(st, cur_station) != 0) {
+        /* another station (services all have number 0): the card back to the top (the
+         * banner shows now), and it stays a while */
+        snprintf(cur_station, sizeof(cur_station), "%s", st);
         centered = 1;
         moved_at = lv_tick_get();
     }
@@ -341,6 +381,70 @@ void radio_set(int number, const char *nm, const char *icon_url, const char *tex
     have_next = next && next->title[0];
     layout();
     update_time();
+}
+
+void radio_set_playing(const char *text) {
+    if (!strcmp(play_text, text ? text : "")) return;
+    snprintf(play_text, sizeof(play_text), "%s", text ? text : "");
+    char t[520];
+    ui_oneline(t, sizeof(t), play_text, sizeof(t) - 1);
+    play_h = fit_text(play_l, t, RT_W, 1, 1, RT_FIT, 4);
+    have_play = t[0] != 0;
+    /* the RadioText under it says less: dimmer */
+    lv_obj_set_style_text_color(rt_l, lv_color_hex(have_play ? UI_DIM : UI_TEXT), 0);
+    layout();
+}
+
+const char *radio_pty_name(int pty) {
+    static const char *const names[32] = {
+        "",
+        N_("News"),
+        N_("Current affairs"),
+        N_("Information"),
+        N_("Sport"),
+        N_("Education"),
+        N_("Drama"),
+        N_("Culture"),
+        N_("Science"),
+        N_("Varied"),
+        N_("Pop music"),
+        N_("Rock music"),
+        N_("Easy listening"),
+        N_("Light classical"),
+        N_("Serious classical"),
+        N_("Other music"),
+        N_("Weather"),
+        N_("Finance"),
+        N_("Children's programmes"),
+        N_("Social affairs"),
+        N_("Religion"),
+        N_("Phone-in"),
+        N_("Travel"),
+        N_("Leisure"),
+        N_("Jazz music"),
+        N_("Country music"),
+        N_("National music"),
+        N_("Oldies music"),
+        N_("Folk music"),
+        N_("Documentary"),
+        N_("Alarm test"),
+        N_("Alarm"),
+    };
+    return pty > 0 && pty < 32 ? _(names[pty]) : "";
+}
+
+void radio_set_pty(int pty, const char *ptyn) {
+    char t[sizeof(pty_text)];
+    const char *n = radio_pty_name(pty);
+    if (ptyn && ptyn[0]) snprintf(t, sizeof(t), n[0] ? "%s: %s" : "%s%s", n, ptyn);
+    else snprintf(t, sizeof(t), "%s", n);
+    if (!strcmp(t, pty_text)) return;
+    snprintf(pty_text, sizeof(pty_text), "%s", t);
+    lv_label_set_text(pty_l, t);
+    lv_obj_set_style_text_color(pty_l, lv_color_hex(pty == 31 ? UI_RED : pty == 30 ? UI_YELLOW : UI_DIM), 0);
+    lv_obj_set_style_text_font(pty_l, ui_font(28, pty == 31), 0);
+    have_pty = t[0] != 0;
+    layout();
 }
 
 /* another place for the card, within the margins of the screen */

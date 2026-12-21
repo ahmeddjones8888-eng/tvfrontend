@@ -33,6 +33,46 @@ int rds_uecp_traffic(const uint8_t *d, size_t len);
  * on now, 0 over) and the PI of that station into *pi_on; -1 = none. */
 int rds_uecp_other_traffic(const uint8_t *d, size_t len, uint16_t *pi_on);
 
+/* The programme type (PTY: MEC 0x07 - data set, programme service, the type
+ * in its 5 low bits, the European table of IEC 62106-2 annex D) and its
+ * name (PTYN: MEC 0x3A - data set, programme service, 8 characters of the
+ * RDS set) of the last such messages in a packet: bit 0 of the result = a
+ * PTY came (*pty), bit 1 = a PTYN came (ptyn, UTF-8, spaces at the ends left
+ * out); 0 = neither. */
+int rds_uecp_pty(const uint8_t *d, size_t len, int *pty, char *ptyn, size_t n);
+
+/* RadioText Plus (RT+, IEC 62106-6 annex A; the ODA 0x4BD7 in UECP's ODA data,
+ * MEC 0x46): tags that mark parts of the RadioText - a start and a length in
+ * its characters, and a class (Table A.2) - here the title (1) and the artist
+ * (4; or the band, 9) of the item that is on, a song. Tags of an item gather
+ * until its 'item toggle bit' changes (a new item: what is known goes) or its
+ * 'item running bit' is 0 (none is on: nothing is shown). A tag of spaces
+ * clears its class. Stations of the ARD send RT+ with almost every RadioText;
+ * libdvbdab makes it of the DL Plus of DAB.
+ * DL Plus (ETSI TS 102 980) does the same for the dynamic label of DAB, with
+ * the same classes; in UECP it is the dynamic label command (MEC 0x48) "DL
+ * Plus" after the label (MEC 0xAA). The SRG SSR sends it so on satellite, with
+ * no RT+. */
+typedef struct {
+    uint8_t rt[64];      /* the last RadioText, in the RDS character set as sent */
+    size_t rt_len;
+    int toggle;          /* the RT+ item toggle bit of the item gathered, -1 = none yet */
+    int dl_toggle;       /* the DL Plus one */
+    int running;         /* its item running bit */
+    char title[256];     /* UTF-8, "" = none */
+    char artist[256];
+    int covered;         /* the text the last tags refer to says nothing but the tagged
+                          * title and artist: all its other characters are spaces or marks */
+    char rt_utf8[256];   /* that RadioText as UTF-8 */
+    char dl_utf8[400];   /* the last dynamic label as UTF-8 (128 characters) */
+    char covers[400];    /* the text covered (RadioText or label), to know it when it is shown */
+} rds_rtplus;
+void rds_rtplus_init(rds_rtplus *p);
+/* the RadioText, label, RT+ and DL Plus messages of a packet, in their order
+ * (the tags refer to the RadioText or label before them); 1 = title, artist,
+ * running or covered changed */
+int rds_uecp_rtplus(rds_rtplus *p, const uint8_t *d, size_t len);
+
 /* The slideshow of a DAB service (an image now and then: the cover of the
  * title, the programme that is on, news ...), in the same stream. Two forms:
  *

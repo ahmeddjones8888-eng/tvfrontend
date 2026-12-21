@@ -26,6 +26,11 @@ const char *i18n_language_name(const char *code);
  * NULL if unknown. Local codes (qaa-qtz) and "und" are not in the table. */
 const char *i18n_iso639(const char *code);
 
+/* name of the language of a sound track: as i18n_iso639, and the codes with
+ * a meaning in broadcasting ("qaa", "mul": original audio, "mis": audio
+ * description, "qks": clear speech); NULL if unknown */
+const char *i18n_audio_lang(const char *code);
+
 /* active language ("en" when no file was loaded) */
 const char *i18n_lang(void);
 

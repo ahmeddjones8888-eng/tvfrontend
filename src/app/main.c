@@ -19,6 +19,7 @@
 #include "choice.h"
 #include "debugctl.h"
 #include "epg.h"
+#include "svclist.h"
 #include "fetch.h"
 #include "hbbtv.h"
 #include "egress.h"
@@ -53,6 +54,7 @@
 #include "info.h"
 #include "tvhstat.h"
 #include "tvsrc.h"
+#include "svcsrc.h"
 #include "ui_sdl.h"
 
 #include <SDL.h>
@@ -128,6 +130,10 @@ typedef struct {
     char icon[512];       /* logo URL of the current channel (info window) */
     char retry_text[160]; /* own hint for the retry, "" = none */
     int stalled;          /* retry because of a frozen picture (data kept coming) */
+    /* a service of tvh plays, not a channel (the service list, tvheadend-ng):
+     * CH+/- zap in that list, Back opens it */
+    int svc_mode;
+    char svc_id[40];
     int hbbtv_live_off;   /* live picture stopped: HbbTV media playing instead of live */
     int hbb_media_on;     /* ... because the page's media are playing */
     int hbb_bc_off;       /* ... because the page stopped the TV picture */
@@ -147,6 +153,10 @@ static int g_restart; /* settings saved: restart after cleaning up */
  * Otherwise "Standard" (classic). The settings are Red long without a visible
  * HbbTV in both. */
 static int g_keys_hbbtv;
+/* "radio.hbbtv" = screen: the HbbTV app of a radio station (the ARD's carry
+ * their visual radio so) does not start by itself with "HbbTV first" - TVF's
+ * radio screen with the RDS shows; Red opens the app (preloaded) */
+static int g_radio_screen;
 /* tvh server search (mDNS): running; started at the start because no server
  * is set (then the result decides); the settings opened once for the login */
 static int g_finding, g_find_first, g_noaccess_shown;
@@ -234,15 +244,7 @@ static double jnum(const cJSON *o, const char *k) {
 /* ---------------- Audio tracks ---------------- */
 
 /* audio track: codes with a special meaning in broadcasting, otherwise the language name */
-static const char *lang_name(const char *l) {
-    static const struct {
-        const char *code, *name;
-    } m[] = {{"mul", N_("Original audio")}, {"qaa", N_("Original audio")}, {"qks", N_("Clear speech")},
-             {"mis", N_("Audio description")}};
-    for (size_t i = 0; i < sizeof(m) / sizeof(m[0]); i++)
-        if (!strcmp(m[i].code, l)) return _(m[i].name);
-    return i18n_iso639(l);
-}
+static const char *lang_name(const char *l) { return i18n_audio_lang(l); }
 
 /* Audio track for the selection: the kind (audio_type: audio description, clear
  * speech or for the hearing impaired) takes precedence over the language - tvh takes both from
@@ -587,9 +589,26 @@ static void radio_update(void) {
     if (on) {
         epg_entry now, next;
         osd_get_nownext(&now, &next);
-        char rt[256];
+        char rt[256], playing[520];
+        int covered = 0;
         sidedata_radiotext(rt, sizeof(rt));
-        radio_set(app.channel, app.chname, app.icon, rt, sidedata_traffic(), &now, &next);
+        /* RT+: the song that is on in a line of its own; the RadioText goes
+         * when it says nothing else */
+        sidedata_playing(playing, sizeof(playing), &covered);
+        radio_set_playing(playing);
+        /* the programme type; an alarm (PTY 31) says so on the screen too, once */
+        char ptyn[64];
+        int pty = sidedata_pty(ptyn, sizeof(ptyn));
+        radio_set_pty(pty, ptyn);
+        static int alarm_said;
+        if (pty == 31 && !alarm_said) {
+            char msg[256];
+            snprintf(msg, sizeof(msg), _("Alarm announcement on %s"), app.chname);
+            osd_message(msg, 15000, 1);
+            mt_log("[app] RDS alarm (PTY 31) on %d %s", app.channel, app.chname);
+        }
+        alarm_said = pty == 31;
+        radio_set(app.channel, app.chname, app.icon, covered ? "" : rt, sidedata_traffic(), &now, &next);
         /* the slide of its slideshow, when it has one and that changed */
         static unsigned slide;
         uint8_t *img = NULL;
@@ -993,6 +1012,7 @@ static void on_play(const tvsrc_play_info *p) {
 /* ---------------- From tvsrc/tvrec ---------------- */
 
 static void app_play(const tvsrc_play_info *p) {
+    app.svc_mode = 0; /* a channel */
     if (recplay_active()) {
         /* tvh reconnected during a recording: keep playing, report the state */
         if (p->initial) {
@@ -1006,6 +1026,7 @@ static void app_play(const tvsrc_play_info *p) {
 }
 
 static void app_now_next(const epg_entry *now, const epg_entry *next) {
+    if (app.svc_mode) return; /* that of the channel before, a service of the list plays */
     osd_set_nownext(now, next);
     app.now_stop = now->stop;
     app.nn_requested = 0;
@@ -1016,8 +1037,10 @@ static void app_grid(cJSON *grid) { epg_on_grid(grid); }
 static void app_schedule(cJSON *schedule) { recdlg_on_schedule(schedule); }
 
 static void app_connected(int up) {
-    if (up) osd_message(NULL, 0, 0);
-    else
+    if (up) {
+        osd_message(NULL, 0, 0);
+        svclist_on_connected();
+    } else
         osd_message(_("No connection to the TVH server - hold red for settings"), 0, 1);
 }
 
@@ -1054,6 +1077,61 @@ static void app_timer_result(const char *action, int ok, const char *err) {
 /* ---------------- EPG actions ---------------- */
 
 static void epg_request(long start, long duration) { tvsrc_grid(start, duration); }
+
+/* ---------------- All services (svclist/svcsrc) ---------------- */
+
+static char g_htsp_host[64]; /* for the URL of a service */
+static int g_htsp_port;
+static char g_add_name[128]; /* service a channel is made of */
+
+/* play a service of tvh (no channel: no EPG, no recording) */
+static void app_play_service(const char *id, const char *name) {
+    if (recplay_active()) recplay_exit();
+    recbrowser_close();
+    char url[160];
+    snprintf(url, sizeof(url), "htsp://%s:%d/s/%s", g_htsp_host, g_htsp_port, id);
+    tvsrc_play_info p;
+    memset(&p, 0, sizeof(p));
+    p.channel = 0;
+    p.name = name;
+    p.url = url;
+    p.icon = "";
+    app.channel = -1; /* (on_play: a new service is a new "channel" - HbbTV, info) */
+    on_play(&p);
+    app.svc_mode = 1;
+    snprintf(app.svc_id, sizeof(app.svc_id), "%s", id);
+    osd_message(_("Service without a channel: no EPG, no recording"), 4000, 0);
+}
+
+/* CH+/- while a service plays: the next one of the service list */
+static void svc_zap(int dir) {
+    char id[40], name[128];
+    if (svclist_step(app.svc_id, dir, id, sizeof(id), name, sizeof(name))) app_play_service(id, name);
+}
+
+static void svl_sources(void) { svcsrc_sources(); }
+static void svl_services(const char *orbital, const char *network) { svcsrc_services(orbital, network); }
+static void svl_bouquets(const char *orbital) { svcsrc_bouquets(orbital && *orbital ? orbital : NULL); }
+static void svl_add_channel(const char *id, const char *name) {
+    snprintf(g_add_name, sizeof(g_add_name), "%s", name);
+    svcsrc_add_channel(id);
+}
+
+static void svs_channel_added(const char *id, uint32_t channel, int existing, const char *err) {
+    char msg[256];
+    if (!channel) {
+        if (err && !strcmp(err, "noaccess"))
+            snprintf(msg, sizeof(msg), "%s", _("Making a channel needs the admin right in TVH"));
+        else snprintf(msg, sizeof(msg), "%s: %s", _("No channel made"), err ? err : "?");
+        if (svclist_visible()) svclist_note(msg);
+        else osd_message(msg, 5000, 1);
+        return;
+    }
+    snprintf(msg, sizeof(msg), "%s: %s", existing ? _("Channel exists already") : _("Channel made"), g_add_name);
+    if (svclist_visible()) svclist_note(msg);
+    else osd_message(msg, 4000, 0);
+    svclist_channel_added(id);
+}
 
 /* Selecting the channel that is already playing (list, EPG, digits): no restart
  * as long as the live stream plays cleanly - only the banner (nothing with HbbTV
@@ -1118,7 +1196,10 @@ static void rp_exited(const char *id) { recbrowser_open(id); }
 
 static long long subs_now_pts(void) { return player_stream_pts(app.pl); }
 
-static void ttx_zap(int dir) { tvsrc_step(dir > 0 ? 1 : -1); }
+static void ttx_zap(int dir) {
+    if (app.svc_mode) svc_zap(dir > 0 ? 1 : -1);
+    else tvsrc_step(dir > 0 ? 1 : -1);
+}
 
 static uint32_t fetch_sdl_event = (uint32_t) -1;
 static void fetch_wake(void) {
@@ -1240,7 +1321,7 @@ static void open_info(void) {
 
 static int tvf_overlay(void) {
     return settings_visible() || subs_adjusting() || aoff_adjusting || choice_visible() || ttx_visible() || recdlg_visible() || recbrowser_visible() ||
-           epg_visible() || info_visible();
+           epg_visible() || svclist_visible() || info_visible();
 }
 
 static void on_key(int key) {
@@ -1255,6 +1336,7 @@ static void on_key(int key) {
     if (ttx_visible() && ttx_key(key)) return;
     if (recdlg_visible() && recdlg_key(key)) return;
     if (recbrowser_visible() && recbrowser_key(key)) return;
+    if (svclist_visible() && svclist_key(key)) return;
     if (epg_visible() && epg_key(key)) return;
     if (info_visible()) {
         if (key == KEY_RECORD) { /* record the event shown */
@@ -1271,15 +1353,21 @@ static void on_key(int key) {
         return;
     }
     switch (key) {
-    case KEY_CH_UP: tvsrc_step(1); break;
-    case KEY_CH_DOWN: tvsrc_step(-1); break;
+    case KEY_CH_UP:
+        if (app.svc_mode) svc_zap(1);
+        else tvsrc_step(1);
+        break;
+    case KEY_CH_DOWN:
+        if (app.svc_mode) svc_zap(-1);
+        else tvsrc_step(-1);
+        break;
     case KEY_OK:
         /* like the HTML5 app: in timeshift or with the banner visible, pause/resume */
         if (app.digits[0]) tune_digits();
         else if (tshift_active() || (osd_visible() && tshift_available())) tshift_toggle_pause();
         else if (osd_visible()) osd_hide();
         else {
-            tvsrc_refresh_now_next();
+            if (!app.svc_mode) tvsrc_refresh_now_next();
             osd_show(OSD_INFO_MS);
         }
         break;
@@ -1301,7 +1389,7 @@ static void on_key(int key) {
     case KEY_INFO:
         if (osd_visible()) osd_hide();
         else {
-            tvsrc_refresh_now_next();
+            if (!app.svc_mode) tvsrc_refresh_now_next();
             osd_show(OSD_INFO_MS);
         }
         break;
@@ -1315,6 +1403,8 @@ static void on_key(int key) {
             osd_number("");
         } else if (osd_visible()) {
             osd_hide();
+        } else if (app.svc_mode) {
+            svclist_open(app.svc_id);
         } else {
             epg_open(app.channel);
         }
@@ -1322,7 +1412,8 @@ static void on_key(int key) {
     case KEY_UP:
     case KEY_DOWN:
         osd_hide();
-        epg_open(app.channel);
+        if (app.svc_mode) svclist_open(app.svc_id);
+        else epg_open(app.channel);
         break;
     case KEY_YELLOW: open_audio_menu(); break;
     case KEY_RED: /* the broadcaster's HbbTV in our own renderer */
@@ -1346,7 +1437,10 @@ static void on_key(int key) {
         break;
     case KEY_RECORD:
         osd_hide();
-        recdlg_open(app.channel, 0);
+        if (app.svc_mode)
+            osd_message(_("A service without a channel cannot be recorded - make it a channel (Green in the service list)"),
+                        5000, 0);
+        else recdlg_open(app.channel, 0);
         break;
     case KEY_STOP: /* like the HTML5 app: in timeshift back to live, otherwise quit */
         if (tshift_active()) {
@@ -1508,6 +1602,7 @@ static void on_pointer(int ev, int x, int y) {
     else if (choice_visible()) choice_pointer(ev, x, y);
     else if (recdlg_visible()) recdlg_pointer(ev, x, y);
     else if (recbrowser_visible()) recbrowser_pointer(ev, x, y);
+    else if (svclist_visible()) svclist_pointer(ev, x, y);
     else if (epg_visible()) epg_pointer(ev, x, y);
     else if (info_visible()) info_pointer(ev, x, y);
     else if (hbbweb_pointer(ev, x, y)) return; /* HbbTV page with pointer control */
@@ -1544,11 +1639,13 @@ static void on_wheel(int dir) {
     else if (ttx_visible()) ttx_key(key); /* Up = next page */
     else if (recdlg_visible()) recdlg_key(key);
     else if (recbrowser_visible()) recbrowser_key(key);
+    else if (svclist_visible()) svclist_wheel(dir);
     else if (epg_visible()) epg_wheel(dir);
     else if (info_visible()) info_wheel(dir);
     else if (recplay_active()) recplay_wheel(dir);
     else if (hbbweb_wheel(dir)) return; /* HbbTV open: wheel goes to the page, never a channel change */
     else if (tshift_active()) tshift_seek(dir > 0 ? 30 : -30);
+    else if (app.svc_mode) svc_zap(dir > 0 ? 1 : -1);
     else tvsrc_step(dir > 0 ? 1 : -1);
 }
 
@@ -1560,6 +1657,17 @@ static int key_is_color(int key) { return key == KEY_RED || key == KEY_GREEN || 
 static int live_ok(void) {
     return !tvf_overlay() && !recplay_active() && !app.pointer && !app.digits[0] &&
            (!hbbweb_active() || !hbbweb_takes(KEY_OK));
+}
+
+/* OK in the channel list (no dialog over it): short switches, long opens
+ * the recording dialog - the Magic Remote has no INFO or REC key for apps */
+static int list_ok(void) { return epg_visible() && !choice_visible() && !recdlg_visible() && !app.pointer; }
+
+/* Blue in the channel or service list: short the group selection, long
+ * the other list (the remote sends no repeats of colour keys, so short
+ * can only be decided on release) */
+static int list_blue(int key) {
+    return key == KEY_BLUE && (epg_visible() || svclist_visible()) && !choice_visible();
 }
 
 /* ---- Basic settings (settings page) ----
@@ -1590,6 +1698,7 @@ static void cfg_get(const char *key, char *out, size_t n) {
     else if (!strcmp(key, "ui.saver_dark")) snprintf(out, n, "5");
     else if (!strcmp(key, "ui.lang")) snprintf(out, n, "auto");
     else if (!strcmp(key, "radio.ta")) snprintf(out, n, "switch");
+    else if (!strcmp(key, "radio.hbbtv")) snprintf(out, n, "app");
     else if (!strcmp(key, "kore.name")) snprintf(out, n, "TVF");
     else if (!strcmp(key, "kore.http_port")) snprintf(out, n, "8080");
     else if (!strcmp(key, "kore.tcp_port")) snprintf(out, n, "9090");
@@ -1699,9 +1808,30 @@ static void color_long(int key) {
         open_settings();
         return;
     }
+    /* Blue long in the channel list: all services, and back */
+    if (key == KEY_BLUE && epg_visible() && !choice_visible()) {
+        epg_close();
+        svclist_open(app.svc_mode ? app.svc_id : NULL);
+        return;
+    }
+    if (key == KEY_BLUE && svclist_visible() && !choice_visible()) {
+        svclist_close();
+        epg_open(app.channel > 0 ? app.channel : tvsrc_channel());
+        return;
+    }
     app.key_to_tvf = 1;
     on_key(key);
     app.key_to_tvf = 0;
+}
+
+/* OK long: in the channel list the recording dialog for the row (where
+ * that is not possible, like OK), otherwise the info window */
+static void ok_long(void) {
+    if (epg_visible()) {
+        if (!epg_record_selected()) on_key(KEY_OK);
+        return;
+    }
+    open_info();
 }
 
 /* Colour key held: long already after COLOR_LONG_MS, not only on
@@ -1711,7 +1841,7 @@ static void color_hold_tick(void) {
     if (app.held_ok && !app.held_ok_long && SDL_GetTicks() - app.held_ok_at >= OK_LONG_MS) {
         app.held_ok_long = 1;
         mt_log("[app] key OK long");
-        open_info();
+        ok_long();
     }
     if (!app.held_color || app.held_color_long || SDL_GetTicks() - app.held_color_at < COLOR_LONG_MS) return;
     app.held_color_long = 1;
@@ -1749,10 +1879,11 @@ static void on_sdl_key(const SDL_KeyboardEvent *k, int down) {
         return;
     }
     /* OK in the live picture: short on release as before (banner, pause), long
-     * after OK_LONG_MS (color_hold_tick) the info window; all events
+     * after OK_LONG_MS (color_hold_tick) the info window; in the channel
+     * list short switches, long opens the recording dialog; all events
      * of this press belong here (the info window does not get the
      * release) */
-    if (key == KEY_OK && ((down && !k->repeat && live_ok()) || app.held_ok)) {
+    if (key == KEY_OK && ((down && !k->repeat && (live_ok() || list_ok())) || app.held_ok)) {
         if (down) {
             if (!k->repeat) {
                 app.held_ok = 1;
@@ -1785,13 +1916,14 @@ static void on_sdl_key(const SDL_KeyboardEvent *k, int down) {
         }
         return;
     }
-    /* Colour keys with HbbTV open (no TVF window): short = app, long = TVF.
+    /* Colour keys with HbbTV open (no TVF window): short = app, long = TVF;
+     * Blue in the channel/service list: short groups, long the other list.
      * Red long: SCANCODE_RED_LONG.
      * Short on release, long after COLOR_LONG_MS (color_hold_tick) or on
      * the first repeat; whether the key belongs here is decided by the
      * first press */
     if (key_is_color(key) &&
-        ((down && !k->repeat && hbbweb_active() && !tvf_overlay()) ||
+        ((down && !k->repeat && ((hbbweb_active() && !tvf_overlay()) || list_blue(key))) ||
          app.held_color == key)) {
         uint32_t now = SDL_GetTicks();
         if (down) {
@@ -1818,7 +1950,7 @@ static void on_sdl_key(const SDL_KeyboardEvent *k, int down) {
     if (!down || k->repeat) {
         /* repeat only for navigating lists */
         if (!down || !(key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT) ||
-            !(epg_visible() || settings_visible()))
+            !(epg_visible() || svclist_visible() || settings_visible()))
             return;
     }
     if (key == KEY_NONE) {
@@ -1883,7 +2015,7 @@ static void on_debug(const char *c) {
     if (!strncmp(c, "KEYSHORT ", 9) || !strncmp(c, "KEYLONG ", 8)) { /* colour key/OK short/long as if pressed */
         int lng = c[3] == 'L', off = lng ? 8 : 9;
         if (!strcmp(c + off, "OK")) {
-            if (lng && live_ok()) open_info();
+            if (lng && (live_ok() || list_ok())) ok_long();
             else on_key(KEY_OK);
             return;
         }
@@ -1903,6 +2035,16 @@ static void on_debug(const char *c) {
         if (c[4] >= '0' && c[4] <= '9' && !c[5]) on_key(KEY_DIGIT0 + (c[4] - '0'));
     } else if (!strncmp(c, "SHOT ", 5)) {
         ui_screenshot_send(c + 5);
+    } else if (!strncmp(c, "CHANNEL ", 8)) { /* CHANNEL <number>: tune a channel (no digits sent blind) */
+        int ch = atoi(c + 8);
+        if (ch > 0) tune(ch);
+    } else if (!strncmp(c, "SERVICE ", 8)) { /* SERVICE <uuid> [name]: play a service of tvh, as the service list does */
+        char id[40] = "";
+        int n = 0;
+        if (sscanf(c + 8, "%39s %n", id, &n) >= 1 && id[0]) {
+            const char *name = n ? c + 8 + n : "";
+            app_play_service(id, *name ? name : id);
+        }
     } else if (!strncmp(c, "AOFF ", 5)) { /* AOFF <ms|clear> [channel]: sound offset (test, cleanup) */
         char v[16] = "";
         int ch = aoff_channel;
@@ -2465,6 +2607,10 @@ int main(int argc, char *argv[]) {
         cfg_get("radio.ta", ta_mode, sizeof(ta_mode));
         g_ta_switch = !strcmp(ta_mode, "switch");
         mt_log("[app] traffic announcements of other stations: %s", g_ta_switch ? "switch over" : "off");
+        char rh[16];
+        cfg_get("radio.hbbtv", rh, sizeof(rh));
+        g_radio_screen = !strcmp(rh, "screen");
+        mt_log("[app] radio stations with an HbbTV app: %s", g_radio_screen ? "radio screen" : "the app");
     }
 
     signal(SIGINT, on_signal);
@@ -2577,6 +2723,13 @@ int main(int argc, char *argv[]) {
                 snprintf(tc.radio_profile, sizeof(tc.radio_profile), "%s", jstr(g_tvh_test, "radioProfile"));
         }
         pmtinfo_init(tc.tvh_host, tc.http_port, tc.user, tc.pass);
+        snprintf(g_htsp_host, sizeof(g_htsp_host), "%s", tc.tvh_host);
+        g_htsp_port = tc.htsp_port;
+        static const svcsrc_actions ssa = {.sources = svclist_on_sources,
+                                           .services = svclist_on_services,
+                                           .bouquets = svclist_on_bouquets,
+                                           .channel_added = svs_channel_added};
+        svcsrc_init(&ssa);
         {
             /* logos and EPG images from tvh's imagecache: with the TV user */
             char pre[160];
@@ -2638,6 +2791,8 @@ int main(int argc, char *argv[]) {
     info_init(); /* above the banner */
     epg_actions ea = {epg_request, epg_tune, epg_record};
     epg_init(&ea);
+    svclist_actions sla = {svl_sources, svl_services, svl_bouquets, app_play_service, svl_add_channel};
+    svclist_init(&sla);
     recdlg_actions ra = {rd_request, rd_action};
     recdlg_init(&ra);
     recbrowser_actions rba = {rb_request, rb_play, rd_action, rb_closed};
@@ -2860,7 +3015,10 @@ int main(int argc, char *argv[]) {
                 /* a scrambled channel without a key (tvh fork, earlyStart) can
                  * send its AIT only later */
                 app.hbb_ait_late = sidedata_ait_version() < 0;
-                if (g_keys_hbbtv && !app.hbb_auto_done) {
+                player_status rs;
+                player_status_get(app.pl, &rs);
+                int radio_screen = g_radio_screen && (rs.radio || tvsrc_channel_radio(app.channel));
+                if (g_keys_hbbtv && !app.hbb_auto_done && !radio_screen) {
                     app.hbb_auto_done = 1;
                     hbbweb_autostart(app.channel, app.chname, hbbtv_rewrites());
                 } else {

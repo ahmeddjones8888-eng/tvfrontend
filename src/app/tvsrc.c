@@ -2,6 +2,7 @@
 #define _GNU_SOURCE /* memmem */
 #include "tvsrc.h"
 #include "tvrec.h"
+#include "svcsrc.h"
 #include "egress.h"
 #include "i18n.h"
 
@@ -945,6 +946,7 @@ void tvsrc_poll(void) {
             tvrec_clear();
             synced = 0;
         } else if (!strcmp(m, "_down")) {
+            svcsrc_lost();
             if (act.connected) act.connected(0);
         } else if (!strcmp(m, "_noaccess")) {
             if (act.noaccess) act.noaccess();
@@ -1019,7 +1021,7 @@ void tvsrc_poll(void) {
                 merge_events(j);
                 seq_sched = -1;
                 send_schedule(sched_ch);
-            } else {
+            } else if (!svcsrc_reply(seq, j)) {
                 tvrec_reply(seq, j);
             }
         }
