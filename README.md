@@ -214,6 +214,12 @@ HbbTV runs in a separate browser add-on package, `com.lsd.tvf.web` (large, ~120 
 
 Without it TVF works as usual, only the red button does nothing.
 
+The add-on ("TVF WebKit") is no app of its own: TVF starts it when a channel has an HbbTV app. It is
+hidden on purpose, so it appears in no app list on the TV, and `ares-install -l` does not list it
+either. To remove it:
+
+    ares-install -d tv -r com.lsd.tvf.web
+
 ### 6. Faster channel switching (optional)
 
 TVF works with a plain tvheadend. Our tvheadend fork adds *instant zapping*: tvheadend keeps chosen
@@ -320,6 +326,8 @@ Changed values show in another colour until they are saved. Skins and sizes are 
   tvheadend that announces itself via Avahi (in Docker only with host networking).
 - **Nothing happens after `ares-launch`**: the app is already running – close it first
   (`ares-launch -d tv --close com.lsd.tvf`).
+- **"TVF WebKit" is installed but in no app list**: that is the hidden HbbTV add-on, see
+  [HbbTV](#5-hbbtv-optional) for what it is and how to remove it.
 - **A log without SSH**: `ares-launch -d tv com.lsd.tvf -p '{"log":"<PC IP>:5555"}'`, then on the PC
   `socat -u UDP-RECV:5555 -`.
 
