@@ -119,12 +119,13 @@ void fetch_get(const char *url, fetch_cb cb, void *user) {
     }
 }
 
-void fetch_post(const char *url, const char *headers, const void *body, size_t len, fetch_cb cb, void *user) {
-    if (!url || !body || !len || len > MAX_POST_BODY || !cb) return;
+int fetch_post(const char *url, const char *headers, const void *body, size_t len, fetch_cb cb, void *user) {
+    if (!url || strlen(url) >= sizeof(((job *) 0)->url) || !body || !len || len > MAX_POST_BODY || !cb ||
+        (headers && strlen(headers) >= sizeof(((job *) 0)->headers))) return 0;
     job *j = calloc(1, sizeof(*j));
-    if (!j) return;
+    if (!j) return 0;
     j->request_body = malloc(len);
-    if (!j->request_body) { free(j); return; }
+    if (!j->request_body) { free(j); return 0; }
     memcpy(j->request_body, body, len);
     j->request_len = len;
     snprintf(j->url, sizeof(j->url), "%s", url);
@@ -143,7 +144,14 @@ void fetch_post(const char *url, const char *headers, const void *body, size_t l
     if (start) {
         pthread_t t;
         if (pthread_create(&t, NULL, worker, NULL) == 0) pthread_detach(t);
+        else {
+            pthread_mutex_lock(&g_lock);
+            g_workers--;
+            pthread_mutex_unlock(&g_lock);
+            return 0;
+        }
     }
+    return 1;
 }
 
 void fetch_poll(void) {
