@@ -147,7 +147,18 @@ int fetch_post(const char *url, const char *headers, const void *body, size_t le
         else {
             pthread_mutex_lock(&g_lock);
             g_workers--;
+            job **pp = &g_queue;
+            while (*pp && *pp != j) pp = &(*pp)->next;
+            if (*pp == j) {
+                *pp = j->next;
+                if (g_queue_tail == j) {
+                    g_queue_tail = NULL;
+                    for (job *q = g_queue; q; q = q->next) g_queue_tail = q;
+                }
+            }
             pthread_mutex_unlock(&g_lock);
+            free(j->request_body);
+            free(j);
             return 0;
         }
     }
