@@ -172,7 +172,11 @@ static void request_ai_translation(const char *text, long seq) {
     req->seq = seq;
     ai_pending = 1;
     ai_requested_seq = seq;
-    fetch_post(url, headers, payload, strlen(payload), on_ai_translation, req);
+    if (!fetch_post(url, headers, payload, strlen(payload), on_ai_translation, req)) {
+        free(req);
+        ai_pending = 0;
+        ai_requested_seq = -1;
+    }
     free(payload);
 }
 
@@ -185,6 +189,7 @@ static void show_text(const cJSON *ev) {
         if (o >= sizeof(sig)) break;
     }
     if (o == 0) {
+        ai_current_seq = -1;
         clear_text();
         return;
     }
@@ -631,5 +636,8 @@ void subs_tick(void) {
         return;
     }
     if (show) show_text(show);
-    else clear_text();
+    else {
+        ai_current_seq = -1;
+        clear_text();
+    }
 }
