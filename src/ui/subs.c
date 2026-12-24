@@ -406,6 +406,10 @@ static void lists_done(void) {
     if (!cJSON_IsString(p)) return;
     for (int i = 0; i < nopts; i++)
         if (!strcmp(opts[i].id, p->valuestring) && strcmp(cur_id, opts[i].id)) start(opts[i].id);
+    char ai_key[40];
+    snprintf(ai_key, sizeof(ai_key), "subs.ai.%d", channel);
+    const cJSON *ai = prefs_get(ai_key);
+    if (cur_id[0] && !dvb_pid && cJSON_IsString(ai) && !strcmp(ai->valuestring, "fr")) ai_french = 1;
 }
 
 static void on_dvb_list(void *user, int status, const char *body, size_t len) {
@@ -507,6 +511,7 @@ void subs_set_source(int local, int ch) {
     nopts = 0;
     lists_pending = 0;
     channel = ch;
+    last_source_id[0] = 0;
     load_offset();
     pre[0] = 0;
     if (!local) return;
@@ -537,6 +542,8 @@ int subs_options(subs_option *out, int max, int *current) {
 void subs_choose(const char *id) {
     char key[32];
     snprintf(key, sizeof(key), "subs.%d", channel);
+    char ai_key[40];
+    snprintf(ai_key, sizeof(ai_key), "subs.ai.%d", channel);
     if (id && !strcmp(id, "ai:fr")) {
         if (!cur_id[0] && last_source_id[0]) start(last_source_id);
         if (!cur_id[0] || dvb_pid) {
@@ -547,10 +554,11 @@ void subs_choose(const char *id) {
         ai_current_seq = ai_requested_seq = ai_translated_seq = -1;
         ai_pending = 0;
         ai_translated[0] = 0;
-        prefs_set("subs.ai.lang", cJSON_CreateString("fr"));
+        prefs_set(ai_key, cJSON_CreateString("fr"));
         return;
     }
     ai_french = 0;
+    prefs_set(ai_key, NULL);
     prefs_set(key, id ? cJSON_CreateString(id) : NULL);
     if (id) start(id);
     else stop();
