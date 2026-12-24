@@ -547,8 +547,8 @@ static void open_audio_menu(void) {
         return;
     }
     char labels[PLAYER_MAX_TRACKS + SUBS_MAX + 6][96];
-    const char *lp[PLAYER_MAX_TRACKS + SUBS_MAX + 3];
-    int marks[PLAYER_MAX_TRACKS + SUBS_MAX + 3] = {0};
+    const char *lp[PLAYER_MAX_TRACKS + SUBS_MAX + 6];
+    int marks[PLAYER_MAX_TRACKS + SUBS_MAX + 6] = {0};
     int n = 0;
     menu_naudio_shown = app.menu_ntracks > 1 ? app.menu_ntracks : 0;
     for (int i = 0; i < menu_naudio_shown; i++, n++) {
