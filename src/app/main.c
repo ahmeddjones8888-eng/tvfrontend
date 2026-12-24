@@ -546,7 +546,7 @@ static void open_audio_menu(void) {
         osd_message(_("No audio tracks"), 3000, 0);
         return;
     }
-    char labels[PLAYER_MAX_TRACKS + SUBS_MAX + 3][96];
+    char labels[PLAYER_MAX_TRACKS + SUBS_MAX + 6][96];
     const char *lp[PLAYER_MAX_TRACKS + SUBS_MAX + 3];
     int marks[PLAYER_MAX_TRACKS + SUBS_MAX + 3] = {0};
     int n = 0;
