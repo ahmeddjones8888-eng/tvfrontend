@@ -11,10 +11,15 @@
 
 #define WORKERS 3
 #define MAX_BODY (8 * 1024 * 1024)
+#define MAX_POST_BODY (64 * 1024)
 
 typedef struct job {
     struct job *next;
     char url[1024];
+    char headers[1024];
+    char method[8];
+    char *request_body;
+    size_t request_len;
     fetch_cb cb;
     void *user;
     int status;
@@ -33,7 +38,11 @@ static void done_push(job *j);
 
 static void run(job *j) {
     http_conn c;
-    int rc = http_open_quiet(j->url, NULL, NULL, &c);
+    int rc;
+    if (!strcmp(j->method, "POST"))
+        rc = http_request("POST", j->url, j->headers, j->request_body, j->request_len, NULL, &c);
+    else
+        rc = http_open_quiet(j->url, NULL, NULL, &c);
     j->status = c.status;
     if (rc != 0) return;
     size_t cap = 0;
@@ -88,6 +97,7 @@ void fetch_get(const char *url, fetch_cb cb, void *user) {
     job *j = calloc(1, sizeof(*j));
     if (!j) return;
     snprintf(j->url, sizeof(j->url), "%s", url);
+    snprintf(j->method, sizeof(j->method), "GET");
     j->cb = cb;
     j->user = user;
     if (!strncmp(url, "local:", 6)) {
@@ -95,6 +105,33 @@ void fetch_get(const char *url, fetch_cb cb, void *user) {
         done_push(j);
         return;
     }
+    pthread_mutex_lock(&g_lock);
+    if (g_queue_tail) g_queue_tail->next = j;
+    else g_queue = j;
+    g_queue_tail = j;
+    pthread_cond_signal(&g_cond);
+    int start = g_workers < WORKERS;
+    if (start) g_workers++;
+    pthread_mutex_unlock(&g_lock);
+    if (start) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, worker, NULL) == 0) pthread_detach(t);
+    }
+}
+
+void fetch_post(const char *url, const char *headers, const void *body, size_t len, fetch_cb cb, void *user) {
+    if (!url || !body || !len || len > MAX_POST_BODY || !cb) return;
+    job *j = calloc(1, sizeof(*j));
+    if (!j) return;
+    j->request_body = malloc(len);
+    if (!j->request_body) { free(j); return; }
+    memcpy(j->request_body, body, len);
+    j->request_len = len;
+    snprintf(j->url, sizeof(j->url), "%s", url);
+    snprintf(j->headers, sizeof(j->headers), "%s", headers ? headers : "");
+    snprintf(j->method, sizeof(j->method), "POST");
+    j->cb = cb;
+    j->user = user;
     pthread_mutex_lock(&g_lock);
     if (g_queue_tail) g_queue_tail->next = j;
     else g_queue = j;
@@ -119,6 +156,7 @@ void fetch_poll(void) {
         list = j->next;
         j->cb(j->user, j->status, j->body, j->len);
         free(j->body);
+        free(j->request_body);
         free(j);
     }
 }
