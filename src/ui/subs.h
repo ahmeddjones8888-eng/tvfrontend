@@ -15,7 +15,7 @@ typedef struct {
     long long (*now_pts)(void); /* displayed stream PTS (90 kHz) or -1 */
 } subs_actions;
 
-#define SUBS_MAX 13
+#define SUBS_MAX 14
 
 typedef struct {
     char id[32];
