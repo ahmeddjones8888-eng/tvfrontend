@@ -30,6 +30,8 @@ static font_slot g_fonts[32];
 static int g_nfonts;
 static void *g_ttf[2];
 static size_t g_ttf_len[2];
+static lv_font_t g_arabic_fallback[2];
+static int g_arabic_fallback_ready;
 
 static void *read_file(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
@@ -49,13 +51,20 @@ static void *read_file(const char *path, size_t *len) {
 
 const lv_font_t *ui_font(int px, int bold) {
     bold = bold ? 1 : 0;
+    if (!g_arabic_fallback_ready) {
+        g_arabic_fallback[0] = lv_font_dejavu_16_persian_hebrew;
+        g_arabic_fallback[0].fallback = &lv_font_montserrat_14;
+        g_arabic_fallback[1] = lv_font_dejavu_16_persian_hebrew;
+        g_arabic_fallback[1].fallback = &lv_font_montserrat_22;
+        g_arabic_fallback_ready = 1;
+    }
     for (int i = 0; i < g_nfonts; i++)
         if (g_fonts[i].px == px && g_fonts[i].bold == bold) return g_fonts[i].font;
     if (!g_ttf[bold] || g_nfonts >= (int) (sizeof(g_fonts) / sizeof(g_fonts[0]))) return LV_FONT_DEFAULT;
     lv_font_t *f = lv_tiny_ttf_create_data(g_ttf[bold], g_ttf_len[bold], px);
     if (!f) return LV_FONT_DEFAULT;
     /* Lato does not have symbols (arrows, dots) */
-    f->fallback = &lv_font_dejavu_16_persian_hebrew;
+    f->fallback = &g_arabic_fallback[px >= 20 ? 1 : 0];
     g_fonts[g_nfonts++] = (font_slot){px, bold, f};
     return f;
 }
