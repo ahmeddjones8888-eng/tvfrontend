@@ -55,7 +55,7 @@ const lv_font_t *ui_font(int px, int bold) {
     lv_font_t *f = lv_tiny_ttf_create_data(g_ttf[bold], g_ttf_len[bold], px);
     if (!f) return LV_FONT_DEFAULT;
     /* Lato does not have symbols (arrows, dots) */
-    f->fallback = px >= 20 ? &lv_font_montserrat_22 : &lv_font_montserrat_14;
+    f->fallback = &lv_font_dejavu_16_persian_hebrew;
     g_fonts[g_nfonts++] = (font_slot){px, bold, f};
     return f;
 }
