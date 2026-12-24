@@ -73,7 +73,7 @@ Live TV, programme guide, recordings, timeshift, teletext and HbbTV – with ver
 - **Programme guide** as a time grid or now/next list, with programme details.
 - **Timeshift**: pause, jump ±30 s, back to live (uses tvheadend's timeshift).
 - **Recordings**: schedule from the guide (also series), browse, resume where you stopped.
-- **Teletext**, teletext and DVB **subtitles**, audio track selection (remembered per channel); the experimental `AI Français` virtual subtitle track translates text subtitles through a separately configured NAS relay (DVB-image OCR and Arabic shaping are not implemented yet);
+- **Teletext**, teletext and DVB **subtitles**, audio track selection (remembered per channel); the experimental `AI Français` and `AI العربية` virtual subtitle tracks translate text subtitles through a separately configured NAS relay (DVB-image OCR is not implemented yet; Arabic uses LVGL basic RTL/Arabic shaping support);
   the tracks are listed with codec and layout (`DD+ 5.1`, `AC-4 5.1.4`), and Dolby **AC-4** tracks
   (Dolby Atmos on La 1 UHD, Rai 4K) can be chosen on TVs that decode AC-4. With a tvheadend that does
   not pass AC-4 on over HTSP the channel then plays over HTTP, without timeshift, teletext and subtitles.
@@ -124,7 +124,7 @@ are made up.
 
 ## Status
 
-The `feature/ai-subtitles` development branch includes an experimental French AI subtitle track for text-based HTSP subtitles. Configure the relay URL and bearer token under **Settings → AI subtitles**. The URL is the HTTPS base URL of the NAS relay (the app adds `/v1/translate`). The relay/provider key stays on the NAS. This feature is not yet validated on a TV; DVB bitmap OCR, Arabic shaping/RTL and full end-to-end playback tests remain outstanding.
+The `feature/ai-subtitles` development branch includes an experimental French AI subtitle track for text-based HTSP subtitles. Configure the relay URL and bearer token under **Settings → AI subtitles**. The URL is the HTTPS base URL of the NAS relay (the app adds `/v1/translate`). The relay/provider key stays on the NAS. This feature is not yet validated on a TV; DVB bitmap OCR and full end-to-end playback tests remain outstanding. Arabic glyph fallback uses LVGL’s bundled 16 px Persian/Hebrew font and still needs visual validation on the target TV.
 
 TVF is a **developer app**: it is installed through the webOS Developer Mode, not through the
 LG Content Store, and it uses system services that LG does not document for third-party apps.
