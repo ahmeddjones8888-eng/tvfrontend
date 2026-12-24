@@ -16,6 +16,8 @@ void fetch_init(void (*wake)(void));
 /* url "local:<path>" goes to the registered handler (in the calling
  * thread); the result arrives from fetch_poll as usual */
 void fetch_get(const char *url, fetch_cb cb, void *user);
+/* Asynchronous HTTP POST. headers are additional HTTP header lines; body is copied. */
+void fetch_post(const char *url, const char *headers, const void *body, size_t len, fetch_cb cb, void *user);
 /* Handler for "local:": returns the status and *body (malloc, NUL-terminated) */
 typedef int (*fetch_local_fn)(const char *path, char **body, size_t *len);
 void fetch_set_local(fetch_local_fn fn);
