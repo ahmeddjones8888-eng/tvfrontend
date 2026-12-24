@@ -1,0 +1,57 @@
+name: Build TVF AI subtitles IPK
+
+on:
+  push:
+    branches:
+      - feature/ai-subtitles
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake gawk curl git pkg-config python3 util-linux
+
+      - name: Install webOS CLI
+        run: |
+          sudo npm install -g @webos-tools/cli
+          ares-package --version
+
+      - name: Download webOS ARM toolchain
+        run: |
+          set -eux
+          mkdir -p /opt/webos-sdk
+          curl --fail --location --retry 3 \
+            https://github.com/openlgtv/buildroot-nc4/releases/download/2026.11-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz \
+            --output /tmp/webos-sdk.tar.gz
+          tar -xzf /tmp/webos-sdk.tar.gz -C /opt/webos-sdk
+          SDK=/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot
+          test -f "$SDK/relocate-sdk.sh"
+          "$SDK/relocate-sdk.sh"
+
+      - name: Build and package IPK
+        env:
+          WEBOS_SDK_PATH: /opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot
+        run: |
+          chmod +x build.sh package.sh
+          ./package.sh
+
+      - name: Upload IPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvf-ai-subtitles-ipk
+          path: "*.ipk"
+          if-no-files-found: error
+          retention-days: 14
