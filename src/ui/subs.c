@@ -25,7 +25,12 @@ static char pre[16]; /* "local:ttx/" (store of the HTSP subscription), "" = no s
 static int channel, gen;
 static subs_option opts[SUBS_MAX];
 static int nopts, lists_pending;
-static char cur_id[32]; /* "" = off */
+static char cur_id[32]; /* underlying HTSP subtitle id; "" = off */
+static char last_source_id[32];
+static int ai_french;
+static long ai_current_seq = -1, ai_requested_seq = -1, ai_translated_seq = -1;
+static int ai_pending;
+static char ai_translated[4096];
 static int dvb_pid, dvb_page;
 static cJSON *events; /* array, oldest first */
 static long next_seq;
@@ -64,7 +69,7 @@ static const char *lang_name(const char *l) {
     return n ? n : l;
 }
 
-/* only characters that Lato surely has (otherwise one LVGL error per character) */
+/* Keep the existing font-safe subset; Arabic shaping/font support is a separate stage. */
 static void sanitize(char *out, size_t n, const char *in) {
     size_t o = 0;
     const unsigned char *p = (const unsigned char *) in;
@@ -103,6 +108,74 @@ static void clear_text(void) {
     }
 }
 
+static void render_ai_text(const char *text, long seq) {
+    char clean[4096];
+    sanitize(clean, sizeof(clean), text ? text : "");
+    char sig[sizeof(shown_sig)];
+    snprintf(sig, sizeof(sig), "AI:%ld:%s", seq, clean);
+    if (!strcmp(sig, shown_sig)) return;
+    snprintf(shown_sig, sizeof(shown_sig), "%s", sig);
+    lv_obj_clean(box);
+    if (!clean[0]) return;
+    lv_obj_t *b = ui_box(box, 0x000000, 199, 0);
+    lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(b, 16, 0);
+    lv_obj_set_style_pad_ver(b, 2, 0);
+    lv_obj_t *lbl = ui_label(b, 46, 0, 0xFFFFFF);
+    lv_label_set_text(lbl, clean);
+}
+
+typedef struct { int generation; long seq; } ai_request;
+
+static void on_ai_translation(void *user, int status, const char *body, size_t len) {
+    (void) len;
+    ai_request *req = user;
+    if (!req) return;
+    int valid = req->generation == gen;
+    long seq = req->seq;
+    free(req);
+    if (!valid) return;
+    ai_pending = 0;
+    if (status != 200 || !body) return;
+    cJSON *j = cJSON_Parse(body);
+    const char *translated = jstr(j, "text");
+    if (translated[0] && ai_current_seq == seq) {
+        snprintf(ai_translated, sizeof(ai_translated), "%s", translated);
+        ai_translated_seq = seq;
+        render_ai_text(ai_translated, seq);
+    }
+    cJSON_Delete(j);
+}
+
+static void request_ai_translation(const char *text, long seq) {
+    if (ai_pending || ai_requested_seq == seq || !text || !text[0]) return;
+    const cJSON *u = prefs_get("ai_subs.url");
+    const cJSON *t = prefs_get("ai_subs.token");
+    if (!cJSON_IsString(u) || !u->valuestring[0] || !cJSON_IsString(t) || !t->valuestring[0]) return;
+    char url[512], headers[640];
+    snprintf(url, sizeof(url), "%s", u->valuestring);
+    size_t n = strlen(url);
+    while (n && url[n - 1] == '/') url[--n] = 0;
+    if (n + sizeof("/v1/translate") >= sizeof(url)) return;
+    strcat(url, "/v1/translate");
+    snprintf(headers, sizeof(headers), "Content-Type: application/json\r\nAuthorization: Bearer %s\r\n", t->valuestring);
+    cJSON *j = cJSON_CreateObject();
+    if (!j) return;
+    cJSON_AddStringToObject(j, "text", text);
+    cJSON_AddStringToObject(j, "target", "fr");
+    char *payload = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!payload) return;
+    ai_request *req = malloc(sizeof(*req));
+    if (!req) { free(payload); return; }
+    req->generation = gen;
+    req->seq = seq;
+    ai_pending = 1;
+    ai_requested_seq = seq;
+    fetch_post(url, headers, payload, strlen(payload), on_ai_translation, req);
+    free(payload);
+}
+
 static void show_text(const cJSON *ev) {
     char sig[sizeof(shown_sig)];
     size_t o = 0;
@@ -116,6 +189,27 @@ static void show_text(const cJSON *ev) {
         return;
     }
     sig[sizeof(sig) - 1] = 0;
+    long seq = (long) jnum(ev, "seq");
+    if (ai_french) {
+        char source[3072] = "";
+        size_t so = 0;
+        cJSON_ArrayForEach(l, cJSON_GetObjectItemCaseSensitive(ev, "lines")) {
+            const char *line = jstr(l, "t");
+            if (!line[0] || so + strlen(line) + 2 >= sizeof(source)) continue;
+            if (so) source[so++] = '\n';
+            size_t z = strlen(line);
+            memcpy(source + so, line, z);
+            so += z;
+            source[so] = 0;
+        }
+        ai_current_seq = seq;
+        if (ai_translated_seq == seq && ai_translated[0]) render_ai_text(ai_translated, seq);
+        else {
+            render_ai_text(source, seq);
+            request_ai_translation(source, seq);
+        }
+        return;
+    }
     if (!strcmp(sig, shown_sig)) return;
     snprintf(shown_sig, sizeof(shown_sig), "%s", sig);
     lv_obj_clean(box);
@@ -259,6 +353,10 @@ static void poll(void) {
 
 static void stop(void) {
     cur_id[0] = 0;
+    ai_french = 0;
+    ai_current_seq = ai_requested_seq = ai_translated_seq = -1;
+    ai_pending = 0;
+    ai_translated[0] = 0;
     dvb_pid = dvb_page = 0;
     cJSON_Delete(events);
     events = NULL;
@@ -275,6 +373,7 @@ static void stop(void) {
 static void start(const char *id) {
     stop();
     snprintf(cur_id, sizeof(cur_id), "%s", id);
+    snprintf(last_source_id, sizeof(last_source_id), "%s", id);
     if (sscanf(id, "dvb:%d:%d", &dvb_pid, &dvb_page) == 2) {
         if (!dvb_buf) {
             dvb_buf = calloc((size_t) 1920 * 1080, 4);
@@ -416,9 +515,15 @@ void subs_set_source(int local, int ch) {
 int subs_options(subs_option *out, int max, int *current) {
     int n = 0;
     if (current) *current = -1;
-    for (int i = 0; i < nopts && n < max; i++) {
+    for (int i = 0; i < nopts && n < max - 1; i++) {
         out[n] = opts[i];
-        if (current && !strcmp(opts[i].id, cur_id)) *current = n;
+        if (current && !ai_french && !strcmp(opts[i].id, cur_id)) *current = n;
+        n++;
+    }
+    if (n < max) {
+        snprintf(out[n].id, sizeof(out[n].id), "ai:fr");
+        snprintf(out[n].label, sizeof(out[n].label), "%s", _("AI Français"));
+        if (current && ai_french) *current = n;
         n++;
     }
     return n;
@@ -427,6 +532,20 @@ int subs_options(subs_option *out, int max, int *current) {
 void subs_choose(const char *id) {
     char key[32];
     snprintf(key, sizeof(key), "subs.%d", channel);
+    if (id && !strcmp(id, "ai:fr")) {
+        if (!cur_id[0] && last_source_id[0]) start(last_source_id);
+        if (!cur_id[0] || dvb_pid) {
+            osd_message(_("AI translation currently requires a text subtitle track"), 3500, 0);
+            return;
+        }
+        ai_french = 1;
+        ai_current_seq = ai_requested_seq = ai_translated_seq = -1;
+        ai_pending = 0;
+        ai_translated[0] = 0;
+        prefs_set("subs.ai.lang", cJSON_CreateString("fr"));
+        return;
+    }
+    ai_french = 0;
     prefs_set(key, id ? cJSON_CreateString(id) : NULL);
     if (id) start(id);
     else stop();
