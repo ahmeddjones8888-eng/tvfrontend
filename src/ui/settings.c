@@ -199,6 +199,9 @@ static void build_items(void) {
     add_choice("radio.ta", N_("Traffic announcements of other stations"), TA_V, TA_L, 2);
     add_choice("radio.ta_volume", N_("Volume of traffic announcements"), TV_V, TV_L, 6);
     add_choice("radio.hbbtv", N_("Radio stations with an HbbTV app"), RH_V, RH_L, 2);
+    add(T_HEADER, NULL, N_("AI subtitles"));
+    add(T_TEXT, "ai_subs.url", N_("Translation relay URL"));
+    add(T_PASSWORD, "ai_subs.token", N_("Translation relay token"));
     add(T_HEADER, NULL, N_("HbbTV"));
     add_choice("hbbtv.egress", N_("Internet access"), EG_V, EG_L, 3);
     add(T_TEXT, EGRESS_PROXY, N_("Fixed proxy"));
