@@ -27,7 +27,8 @@ static subs_option opts[SUBS_MAX];
 static int nopts, lists_pending;
 static char cur_id[32]; /* underlying HTSP subtitle id; "" = off */
 static char last_source_id[32];
-static int ai_french;
+static char ai_target[8];
+static char ai_requested_target[8], ai_translated_target[8];
 static long ai_current_seq = -1, ai_requested_seq = -1, ai_translated_seq = -1;
 static int ai_pending;
 static char ai_translated[4096];
@@ -86,7 +87,10 @@ static void sanitize(char *out, size_t n, const char *in) {
             }
             c = (c << 6) | (p[k] & 63u);
         }
-        int ok = (c >= 0x20 && c < 0x7F) || (c >= 0xA0 && c <= 0x24F) || (c >= 0x2010 && c <= 0x2026) ||
+        int ok = (c >= 0x20 && c < 0x7F) || (c >= 0xA0 && c <= 0x24F) ||
+                 (c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) ||
+                 (c >= 0x08A0 && c <= 0x08FF) || (c >= 0xFB50 && c <= 0xFDFF) ||
+                 (c >= 0xFE70 && c <= 0xFEFF) || (c >= 0x2010 && c <= 0x2026) ||
                  c == 0x20AC;
         if (ok) {
             memcpy(out + o, p, (size_t) len);
@@ -122,10 +126,11 @@ static void render_ai_text(const char *text, long seq) {
     lv_obj_set_style_pad_hor(b, 16, 0);
     lv_obj_set_style_pad_ver(b, 2, 0);
     lv_obj_t *lbl = ui_label(b, 46, 0, 0xFFFFFF);
+    lv_obj_set_style_base_dir(lbl, !strcmp(ai_target, "ar") ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR, 0);
     lv_label_set_text(lbl, clean);
 }
 
-typedef struct { int generation; long seq; } ai_request;
+typedef struct { int generation; long seq; char target[8]; } ai_request;
 
 static void on_ai_translation(void *user, int status, const char *body, size_t len) {
     (void) len;
@@ -133,14 +138,17 @@ static void on_ai_translation(void *user, int status, const char *body, size_t l
     if (!req) return;
     int valid = req->generation == gen;
     long seq = req->seq;
+    char target[8];
+    snprintf(target, sizeof(target), "%s", req->target);
     free(req);
     if (!valid) return;
     ai_pending = 0;
     if (status != 200 || !body) return;
     cJSON *j = cJSON_Parse(body);
     const char *translated = jstr(j, "text");
-    if (translated[0] && ai_current_seq == seq) {
+    if (translated[0] && ai_current_seq == seq && !strcmp(ai_target, target)) {
         snprintf(ai_translated, sizeof(ai_translated), "%s", translated);
+        snprintf(ai_translated_target, sizeof(ai_translated_target), "%s", target);
         ai_translated_seq = seq;
         render_ai_text(ai_translated, seq);
     }
@@ -148,7 +156,7 @@ static void on_ai_translation(void *user, int status, const char *body, size_t l
 }
 
 static void request_ai_translation(const char *text, long seq) {
-    if (ai_pending || ai_requested_seq == seq || !text || !text[0]) return;
+    if (ai_pending || (ai_requested_seq == seq && !strcmp(ai_requested_target, ai_target)) || !text || !text[0]) return;
     const cJSON *u = prefs_get("ai_subs.url");
     const cJSON *t = prefs_get("ai_subs.token");
     if (!cJSON_IsString(u) || !u->valuestring[0] || !cJSON_IsString(t) || !t->valuestring[0]) return;
@@ -162,7 +170,7 @@ static void request_ai_translation(const char *text, long seq) {
     cJSON *j = cJSON_CreateObject();
     if (!j) return;
     cJSON_AddStringToObject(j, "text", text);
-    cJSON_AddStringToObject(j, "target", "fr");
+    cJSON_AddStringToObject(j, "target", ai_target);
     char *payload = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
     if (!payload) return;
@@ -170,12 +178,15 @@ static void request_ai_translation(const char *text, long seq) {
     if (!req) { free(payload); return; }
     req->generation = gen;
     req->seq = seq;
+    snprintf(req->target, sizeof(req->target), "%s", ai_target);
     ai_pending = 1;
     ai_requested_seq = seq;
+    snprintf(ai_requested_target, sizeof(ai_requested_target), "%s", ai_target);
     if (!fetch_post(url, headers, payload, strlen(payload), on_ai_translation, req)) {
         free(req);
         ai_pending = 0;
         ai_requested_seq = -1;
+        ai_requested_target[0] = 0;
     }
     free(payload);
 }
@@ -195,7 +206,7 @@ static void show_text(const cJSON *ev) {
     }
     sig[sizeof(sig) - 1] = 0;
     long seq = (long) jnum(ev, "seq");
-    if (ai_french) {
+    if (ai_target[0]) {
         char source[3072] = "";
         size_t so = 0;
         cJSON_ArrayForEach(l, cJSON_GetObjectItemCaseSensitive(ev, "lines")) {
@@ -208,7 +219,7 @@ static void show_text(const cJSON *ev) {
             source[so] = 0;
         }
         ai_current_seq = seq;
-        if (ai_translated_seq == seq && ai_translated[0]) render_ai_text(ai_translated, seq);
+        if (ai_translated_seq == seq && !strcmp(ai_translated_target, ai_target) && ai_translated[0]) render_ai_text(ai_translated, seq);
         else {
             render_ai_text(source, seq);
             request_ai_translation(source, seq);
@@ -358,7 +369,7 @@ static void poll(void) {
 
 static void stop(void) {
     cur_id[0] = 0;
-    ai_french = 0;
+    ai_target[0] = ai_requested_target[0] = ai_translated_target[0] = 0;
     ai_current_seq = ai_requested_seq = ai_translated_seq = -1;
     ai_pending = 0;
     ai_translated[0] = 0;
@@ -409,7 +420,9 @@ static void lists_done(void) {
     char ai_key[40];
     snprintf(ai_key, sizeof(ai_key), "subs.ai.%d", channel);
     const cJSON *ai = prefs_get(ai_key);
-    if (cur_id[0] && !dvb_pid && cJSON_IsString(ai) && !strcmp(ai->valuestring, "fr")) ai_french = 1;
+    if (cur_id[0] && !dvb_pid && cJSON_IsString(ai) &&
+        (!strcmp(ai->valuestring, "fr") || !strcmp(ai->valuestring, "ar")))
+        snprintf(ai_target, sizeof(ai_target), "%s", ai->valuestring);
 }
 
 static void on_dvb_list(void *user, int status, const char *body, size_t len) {
@@ -525,15 +538,21 @@ void subs_set_source(int local, int ch) {
 int subs_options(subs_option *out, int max, int *current) {
     int n = 0;
     if (current) *current = -1;
-    for (int i = 0; i < nopts && n < max - 1; i++) {
+    for (int i = 0; i < nopts && n < max - 2; i++) {
         out[n] = opts[i];
-        if (current && !ai_french && !strcmp(opts[i].id, cur_id)) *current = n;
+        if (current && !ai_target[0] && !strcmp(opts[i].id, cur_id)) *current = n;
         n++;
     }
     if (n < max) {
         snprintf(out[n].id, sizeof(out[n].id), "ai:fr");
         snprintf(out[n].label, sizeof(out[n].label), "%s", _("AI Français"));
-        if (current && ai_french) *current = n;
+        if (current && !strcmp(ai_target, "fr")) *current = n;
+        n++;
+    }
+    if (n < max) {
+        snprintf(out[n].id, sizeof(out[n].id), "ai:ar");
+        snprintf(out[n].label, sizeof(out[n].label), "%s", _("AI العربية"));
+        if (current && !strcmp(ai_target, "ar")) *current = n;
         n++;
     }
     return n;
@@ -544,20 +563,21 @@ void subs_choose(const char *id) {
     snprintf(key, sizeof(key), "subs.%d", channel);
     char ai_key[40];
     snprintf(ai_key, sizeof(ai_key), "subs.ai.%d", channel);
-    if (id && !strcmp(id, "ai:fr")) {
+    if (id && (!strcmp(id, "ai:fr") || !strcmp(id, "ai:ar"))) {
         if (!cur_id[0] && last_source_id[0]) start(last_source_id);
         if (!cur_id[0] || dvb_pid) {
             osd_message(_("AI translation currently requires a text subtitle track"), 3500, 0);
             return;
         }
-        ai_french = 1;
+        snprintf(ai_target, sizeof(ai_target), "%s", !strcmp(id, "ai:ar") ? "ar" : "fr");
         ai_current_seq = ai_requested_seq = ai_translated_seq = -1;
+        ai_requested_target[0] = ai_translated_target[0] = 0;
         ai_pending = 0;
         ai_translated[0] = 0;
-        prefs_set(ai_key, cJSON_CreateString("fr"));
+        prefs_set(ai_key, cJSON_CreateString(ai_target));
         return;
     }
-    ai_french = 0;
+    ai_target[0] = 0;
     prefs_set(ai_key, NULL);
     prefs_set(key, id ? cJSON_CreateString(id) : NULL);
     if (id) start(id);
