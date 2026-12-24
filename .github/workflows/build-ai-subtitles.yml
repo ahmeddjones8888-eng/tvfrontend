@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tvf-ai-subtitles-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ipk:
     runs-on: ubuntu-24.04
